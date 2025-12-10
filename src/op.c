@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include "..\lib\operation.h"
 
-void OPER_VecAdd(float* vector_1, float* vector_2, float* vector_sum, int features)
+void OPER_VecAdd(double* vector_1, double* vector_2, double* vector_sum, int features)
 {
     if(features <= 0) return;
 
@@ -14,7 +14,7 @@ void OPER_VecAdd(float* vector_1, float* vector_2, float* vector_sum, int featur
     }
 }
 
-void OPER_VecSub(float* vector_minuend, float* vector_subtrahend, float* vector_differ, int features)
+void OPER_VecSub(double* vector_minuend, double* vector_subtrahend, double* vector_differ, int features)
 {
     if(features <= 0) return;
 
@@ -26,13 +26,13 @@ void OPER_VecSub(float* vector_minuend, float* vector_subtrahend, float* vector_
     }
 }
 
-float OPER_VecMul(float* vector_hori, float* vector_verti, float** vector_mul, int features)
+double OPER_VecMul(double* vector_hori, double* vector_verti, double** vector_mul, int features)
 {
     if(features <= 0) return 0;
 
     if(vector_hori == NULL || vector_verti == NULL) return 0;
 
-    float result;
+    double result;
     result = 0;
 
     if (vector_mul == NULL) 
@@ -56,7 +56,7 @@ float OPER_VecMul(float* vector_hori, float* vector_verti, float** vector_mul, i
     return result;
 }
 
-void OPER_VecTrans(float* vector_hori, float** vector_verti, float* vector_hori_2, int features)
+void OPER_VecTrans(double* vector_hori, double** vector_verti, double* vector_hori_2, int features)
 {
     if(features <= 0) return;
 
@@ -78,7 +78,7 @@ void OPER_VecTrans(float* vector_hori, float** vector_verti, float* vector_hori_
     }
 }
 
-void OPER_VecMulNum(float* vector_hori, float** vector_verti, int features, float number)
+void OPER_VecMulNum(double* vector_hori, double** vector_verti, int features, double number)
 {
     if(features <= 0) return;
 
@@ -103,25 +103,25 @@ void OPER_VecMulNum(float* vector_hori, float** vector_verti, int features, floa
 int main()
 {
     int features = 3;
-    float A[] = {1.0, 2.0, 3.0};
-    float B[] = {4.0, 5.0, 6.0};
+    double A[] = {1.0, 2.0, 3.0};
+    double B[] = {4.0, 5.0, 6.0};
 
-    float sum[3];
-    float diff[3];
-    float result;
-    float** mul_matrix;
-    float** vec_trans;
-    float vec_hori_2[3];
+    double sum[3];
+    double diff[3];
+    double result;
+    double** mul_matrix;
+    double** vec_trans;
+    double vec_hori_2[3];
 
     // --- Cấp phát cho ma trận 3x3 ---
-    mul_matrix = malloc(features * sizeof(float*));
+    mul_matrix = malloc(features * sizeof(double*));
     for (int i = 0; i < features; i++)
-        mul_matrix[i] = malloc(features * sizeof(float));
+        mul_matrix[i] = malloc(features * sizeof(double));
 
     // --- Cấp phát cho vector chuyển vị (3x1) ---
-    vec_trans = malloc(features * sizeof(float*));
+    vec_trans = malloc(features * sizeof(double*));
     for (int i = 0; i < features; i++)
-        vec_trans[i] = malloc(sizeof(float));
+        vec_trans[i] = malloc(sizeof(double));
 
     // ====== TEST CÁC HÀM ======
 
