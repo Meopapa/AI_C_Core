@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 #include "D:\AI\src\matrix.c"
 
 #define DATASET 768
@@ -16,13 +17,18 @@ void CSV_Read(char* filename, double **x, double *y);
 // Normalization 
 void Data_Standardization(double **x, int rows, int cols);
 
+// Initialize
+double Init_Xavier(int fan_in, int fan_out);
+double Init_He(int fan_in);
+double Rand_Normal();
+
 // MLP 
 double MLP_ReLU(double z);
 double MLP_Sigmoid(double z);
 
-void MLP_FeedForward();
-void MLP_Loss();
-void MLP_Activation();
+void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, double **b, int *neuron);
+double MLP_LossSigmoid(double y_pre, double y);
+void MLP_Bias(Matrix *z, double *b);
 
 void REGU_L2();
 
@@ -119,6 +125,36 @@ void Data_Standardization(double **x, int rows, int cols)
     printf("Da chuan hoa du lieu (Standardization) xong.\n");
 }
 
+// Hàm sinh số ngẫu nhiên theo phân phối chuẩn N(0, 1)
+// Sử dụng thuật toán Box-Muller Transform
+double Rand_Normal() 
+{
+    double u1 = ((double)rand() / RAND_MAX);
+    double u2 = ((double)rand() / RAND_MAX);
+    
+    // Tránh log(0)
+    if (u1 < 1e-10) u1 = 1e-10;
+    
+    // Z = sqrt(-2 * ln(u1)) * cos(2 * pi * u2)
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * 3.1415926535 * u2);
+}
+
+// 1. He Initialization (Cho ReLU)
+// Trả về số ngẫu nhiên có độ lệch chuẩn sqrt(2/n)
+double Init_He(int fan_in) 
+{
+    return Rand_Normal() * sqrt(2.0 / (double)fan_in);
+}
+
+// 2. Xavier Initialization (Cho Sigmoid)
+// Trả về số ngẫu nhiên Uniform trong khoảng [-limit, limit]
+double Init_Xavier(int fan_in, int fan_out) 
+{
+    double limit = sqrt(6.0 / (double)(fan_in + fan_out));
+    double random_0_1 = (double)rand() / RAND_MAX;
+    return (random_0_1 * 2.0 * limit) - limit;
+}
+
 double MLP_ReLU(double z)
 {
     return (z > 0) ? z : 0;
@@ -128,6 +164,15 @@ double MLP_Sigmoid(double z)
 {
     return 1.0 / (1.0 + exp(- z));
 } 
+
+void MLP_Bias(Matrix *z, double *b)
+{
+    for(int i = 0; i < z->row; i++) 
+    {
+        for(int j = 0; j < z->col; j++) 
+            z->data[i][j] += b[j];
+    }
+}
 
 int MATRIX_MatrixTypeConvert(double **mx, int row, int collumn, Matrix *matrix)
 {
@@ -144,14 +189,10 @@ int MATRIX_MatrixTypeConvert(double **mx, int row, int collumn, Matrix *matrix)
 
 void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, double **b, int *neuron)
 {
-    printf("Helo\n");
-
     if(z == NULL || *z == NULL || **z == NULL) {printf("z error"); return;}
     if(neuron == NULL || y_pre == NULL || b == NULL || *b == NULL) {printf("neuron or y_pre or b error"); return;}
     if(a == NULL || *a == NULL || **a == NULL) {printf("a error"); return;}
     if(w == NULL || *w == NULL || **w == NULL) {printf("w error"); return;}
-
-    printf("ngol\n");
 
     Matrix *a_pre, *w_layer, *z_next;
 
@@ -165,8 +206,6 @@ void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, doubl
         return;
     }
 
-    printf("bat dau feedforward\n");
-
     MATRIX_MatrixTypeConvert(z[0], DATASET, neuron[0], a_pre);
     MATRIX_MatrixTypeConvert(w[0], neuron[0], neuron[1], w_layer);
     MATRIX_MatrixTypeConvert(z[1], DATASET, neuron[1], z_next);
@@ -178,6 +217,8 @@ void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, doubl
     // }
 
     MATRIX_Mul(a_pre, w_layer, &z_next);
+
+    MLP_Bias(z_next, b[0]);
 
     for(int i = 0; i < DATASET; i++)
     {
@@ -191,6 +232,8 @@ void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, doubl
 
     MATRIX_Mul(a_pre, w_layer, &z_next);
 
+    MLP_Bias(z_next, b[1]);
+
     for(int i = 0; i < DATASET; i++)
     {
         for(int j = 0; j < neuron[2]; j++)
@@ -203,11 +246,17 @@ void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, doubl
 
     MATRIX_Mul(a_pre, w_layer, &z_next);
 
+    MLP_Bias(z_next, b[2]);
+
     for(int i = 0; i < DATASET; i++)
     {
         for(int j = 0; j < neuron[3]; j++)
             y_pre[i] = MLP_Sigmoid(z[3][i][j]);
     }
+
+    a_pre->data = NULL;
+    w_layer->data = NULL;
+    z_next->data = NULL;
 
     free(a_pre);
     free(w_layer);
@@ -216,13 +265,28 @@ void MLP_FeedForward(double ***z, double ***a, double *y_pre, double ***w, doubl
     return;
 }
 
-void MLP_Loss(){}
+double MLP_LossSigmoid(double y_pre, double y)
+{
+    return -(y * log(y_pre) + (1-y) * log(1 - y_pre));
+}
+
+void MLP_Backprop(double ***z, double ***w, double ***a, double *y, double *y_pre, int *neuron)
+{
+    if(z == NULL || *z == NULL || **z == NULL) {printf("z error"); return;}
+    if(neuron == NULL || y_pre == NULL || y == NULL) {printf("neuron or y_pre or y error"); return;}
+    if(a == NULL || *a == NULL || **a == NULL) {printf("a error"); return;}
+    if(w == NULL || *w == NULL || **w == NULL) {printf("w error"); return;}
+
+    
+}
 
 int main(int agrc, char* agrv[])
 {
     double ***z, *y, ***a, *y_pre, ***w, **b;
     char* filename;
     int *neuron;
+
+    srand(time(NULL));
 
     neuron = malloc(LAYER * sizeof(int));
     neuron[0] = FEATURES;
@@ -239,7 +303,7 @@ int main(int agrc, char* agrv[])
     b = malloc((LAYER - 1) * sizeof(double*));
     z = malloc(LAYER * sizeof(double**));
     a = malloc((LAYER - 2) * sizeof(double**));
-    w = malloc(LAYER * sizeof(double**));
+    w = malloc((LAYER - 1) * sizeof(double**));
 
     for(int i = 0; i < LAYER; i++)
     {
@@ -254,8 +318,6 @@ int main(int agrc, char* agrv[])
         for(int j = 0; j < neuron[i]; j++)
             w[i][j] = malloc(neuron[i + 1] * sizeof(double));
     }
-
-    w[LAYER - 1] = malloc(neuron[LAYER - 2] * sizeof(double));
 
     for(int i = 0; i < LAYER - 2; i++)
     {
@@ -272,6 +334,7 @@ int main(int agrc, char* agrv[])
     if(a == NULL || *a == NULL || **a == NULL) printf("a error");
     if(w == NULL || *w == NULL || **w == NULL) printf("w error");
 
+    // 1. Khởi tạo Z, Y, Y_pre bằng 0
     for(int i = 0; i < LAYER; i++)
     {
         for(int j = 0; j < DATASET; j++)
@@ -281,20 +344,37 @@ int main(int agrc, char* agrv[])
             y[j] = 0.0;
             y_pre[j] = 0.0;
         }
+    }
 
-        for(int j = 0; j < neuron[i]; j++)
+    // 2. Khởi tạo Trọng số W (Dùng thuật toán He & Xavier)
+    for(int i = 0; i < LAYER - 1; i++) 
+    {
+        int fan_in = neuron[i];      // Số neuron lớp hiện tại
+        int fan_out = neuron[i + 1]; // Số neuron lớp kế tiếp
+
+        for(int j = 0; j < fan_in; j++)
         {
-            for(int k = 0; k < neuron[i + 1]; k++)
-                w[i][j][k] = 1.0;
+            for(int k = 0; k < fan_out; k++)
+            {
+                if (i < LAYER - 2) {
+                    // Các lớp ẩn (Hidden Layers) dùng ReLU -> Dùng He Init
+                    w[i][j][k] = Init_He(fan_in);
+                } else {
+                    // Lớp cuối cùng nối ra Output dùng Sigmoid -> Dùng Xavier Init
+                    w[i][j][k] = Init_Xavier(fan_in, fan_out);
+                }
+            }
         }
     }
 
+    // 3. Khởi tạo Bias bằng 0
     for(int i = 0; i < LAYER - 1; i++)
     {
         for(int j = 0; j < neuron[i + 1]; j++)
-            b[i][j] = 1.0;
+            b[i][j] = 0.0;
     }
-
+    
+    // 4. Reset ma trận A về 0
     for(int i = 0; i < LAYER - 2; i++)
     {
         for(int j = 0; j < DATASET; j++)
@@ -308,21 +388,30 @@ int main(int agrc, char* agrv[])
 
     CSV_Read(filename, z[0], y);
 
-    printf("Doc xong data\n");
-
-    // for(int j = 0; j < DATASET; j++)
+    // for(int i = 0; i < DATASET; i++)
     // {
-    //     for(int k = 0; k < neuron[0]; k++)
-    //         printf("%f ", z[0][j][k]);
+    //     for(int k = 0; k < neuron[i]; k++)
+    //         printf("%f ", z[1][i][k]);
     //     printf("\n");
     // }
+
+    printf("Doc xong data\n");
 
     Data_Standardization(z[0], DATASET, FEATURES);
 
     MLP_FeedForward(z, a, y_pre, w, b, neuron);
 
-    printf("Tinh xong feedforward\n");
+    for(int j = 0; j < DATASET; j++)
+    {
+        // for(int k = 0; k < neuron[0]; k++)
+        //     printf("%f ", z[0][j][k]);
+        // printf("\n");
 
-    for(int i = 0; i < DATASET; i++)
-        printf("%f ", y_pre[i]);
+        // printf("%f, %f\n", y[j], y_pre[j]);
+
+        for(int k = 0; k < neuron[2]; k++)
+            printf("%f\n", a[1][j][k]);
+    }
+
+    printf("Tinh xong feedforward\n");
 }
