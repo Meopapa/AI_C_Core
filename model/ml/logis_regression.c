@@ -253,7 +253,7 @@ int main(int agrc, char* agrv[])
     
     for(int i = 0; i < FEATURES; i++)
         w[i] = 0.0;
-    filename = "D:\\AI\\data\\Social_Network_Ads.csv";
+    filename = "D:\\AI\\data\\Logistic_Social_Network_Ads.csv";
 
     CSV_Read(filename, x, y);
 

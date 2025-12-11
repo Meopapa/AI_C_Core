@@ -293,7 +293,7 @@ void evaluate(double **x, double *y, int n, double *w, double bias) {
 int main(int argc, char *argv[]) {
     srand((unsigned int) time(NULL));
 
-    const char *filename = "D:\\AI\\data\\Social_Network_Ads.csv"; // chỉnh đường dẫn nếu cần
+    const char *filename = "D:\\AI\\data\\Logistic_Social_Network_Ads.csv"; // chỉnh đường dẫn nếu cần
     // nếu muốn truyền filename từ command line, dùng argv[1]
     if (argc > 1) filename = argv[1];
 
