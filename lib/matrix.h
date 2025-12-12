@@ -34,5 +34,7 @@ double MATRIX_Determinant(Matrix* matrix);
 int MATRIX_ScalarMul(double number, Matrix** matrix); // Changed int to double
 int MATRIX_SwapRow(Matrix** matrix, int row1, int row2);
 double MATRIX_Trace(Matrix* matrix);
+// Nhân từng phần tử (Hadamard product): m_out[i][j] = m1[i][j] * m2[i][j]
+int MATRIX_PointwiseMul(Matrix* matrix_1, Matrix* matrix_2, Matrix** matrix_out);
 
 #endif

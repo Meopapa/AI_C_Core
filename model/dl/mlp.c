@@ -10,6 +10,7 @@
 #define LAYER 4
 #define LABELS 1
 #define STRLEN 2048
+#define EPOCH 200
 
 // Read Dataset
 void CSV_Read(char* filename, double **x, double *y);
@@ -277,7 +278,97 @@ void MLP_Backprop(double ***z, double ***w, double ***a, double *y, double *y_pr
     if(a == NULL || *a == NULL || **a == NULL) {printf("a error"); return;}
     if(w == NULL || *w == NULL || **w == NULL) {printf("w error"); return;}
 
-    
+    double ***dw, **db, ***e, *mx_tr, lr, loss;
+    Matrix *e_pre, *w_cur, *e_cur, *w_gd, *b_gd;
+
+    e_pre = malloc(SIZE);
+    w_cur = malloc(SIZE);
+    e_cur = malloc(SIZE);
+    w_gd = malloc(SIZE);
+    b_gd = malloc(SIZE);
+
+    if(e_pre == NULL || e_cur == NULL || w_cur == NULL || w_gd == NULL || b_gd == NULL) return;
+
+    lr = 0.005;
+    loss = 0.0;
+
+    dw = malloc((LAYER - 1) * sizeof(double**));
+    for(int i = 0; i < LAYER - 1; i++)
+    {
+        dw[i] = malloc(neuron[i] * sizeof(double*));
+        for(int j = 0; j < neuron[i]; j++)
+            dw[i][j] = malloc(neuron[i + 1] * sizeof(double));
+    }
+
+    db = malloc((LAYER - 1) * sizeof(double*));
+    for(int i = 0; i < LAYER - 1; i++)
+        db[i] = malloc(neuron[i + 1]);
+
+    e = malloc((LAYER - 1) * sizeof(double**));
+    for(int i = 0; i < LAYER - 1; i++)
+    {
+        e[i] = malloc(DATASET * sizeof(double*));
+        for(int j = 0; j < DATASET; j++)
+            e[i][j] = malloc(neuron[i + 1] * sizeof(double));
+    }
+
+        for(int i = 0; i < DATASET; i++)
+        {
+            for(int j = 0; j < neuron[3]; j++)
+                e[2][i][j] = (2.0 / DATASET) * (y[i] - y_pre[i]) * MLP_Sigmoid(z[3][i][j]) * (1 - MLP_Sigmoid(z[3][i][j])); 
+        }
+
+        for(int i = LAYER - 3; i >= 0; i--)
+        {
+            MATRIX_MatrixTypeConvert(e[i], DATASET, neuron[i+1], e_pre);
+            MATRIX_MatrixTypeConvert(e[i + 1], DATASET, neuron[i+2], e_cur);
+            MATRIX_MatrixTypeConvert(w[i + 1], neuron[i+1], neuron[i+2], w_cur);
+
+            mx_tr = MATRIX_trans(&w_cur);
+
+            MATRIX_Mul(e_cur, mx_tr, &e_pre);
+        }
+
+        MATRIX_MatrixTypeConvert(z[0], DATASET, neuron[0], e_pre);
+        MATRIX_MatrixTypeConvert(e[1], DATASET, neuron[1], e_cur);
+        MATRIX_MatrixTypeConvert(dw[0], neuron[0], neuron[1], w_gd);
+
+        mx_tr = MATRIX_trans(&e_pre);
+
+        MATRIX_Mul(e_pre, e_cur, &w_gd);
+
+        for(int i = 0; i < LAYER - 2; i++)
+        {
+            MATRIX_MatrixTypeConvert(a[i], DATASET, neuron[i+1], e_pre);
+            MATRIX_MatrixTypeConvert(e[i + 1], DATASET, neuron[i+2], e_cur);
+            MATRIX_MatrixTypeConvert(dw[i + 1], neuron[i+1], neuron[i+2], w_gd);
+
+            mx_tr = MATRIX_trans(&e_pre);
+
+            MATRIX_Mul(e_pre, e_cur, &w_gd);
+        }
+
+        for(int i = 0; i < LAYER - 1; i++)
+        {
+            MATRIX_MatrixTypeConvert(dw[i], neuron[i], neuron[i+1], w_gd);
+            MATRIX_MatrixTypeConvert(w[i], neuron[i], neuron[i+1], w_cur);
+
+            MATRIX_ScalarMul(-lr, &w_gd);
+
+            MATRIX_Add(w_cur, w_gd, &w_cur);
+        }
+        
+        e_cur = NULL;
+        e_pre = NULL;
+        w_cur = NULL;
+        w_gd = NULL;
+        b_gd = NULL;
+
+        free(e_cur);
+        free(e_pre);
+        free(w_cur);
+        free(w_gd);
+        free(b_gd);
 }
 
 int main(int agrc, char* agrv[])
@@ -398,20 +489,22 @@ int main(int agrc, char* agrv[])
     printf("Doc xong data\n");
 
     Data_Standardization(z[0], DATASET, FEATURES);
-
-    MLP_FeedForward(z, a, y_pre, w, b, neuron);
-
-    for(int j = 0; j < DATASET; j++)
+    for(int i = 0; i < EPOCH; i++)
     {
+        MLP_FeedForward(z, a, y_pre, w, b, neuron);
+        MLP_Backprop(z, w, a, y, y_pre, neuron);
+    }
+    // for(int j = 0; j < DATASET; j++)
+    // {
         // for(int k = 0; k < neuron[0]; k++)
         //     printf("%f ", z[0][j][k]);
         // printf("\n");
 
         // printf("%f, %f\n", y[j], y_pre[j]);
 
-        for(int k = 0; k < neuron[2]; k++)
-            printf("%f\n", a[1][j][k]);
-    }
+    //     for(int k = 0; k < neuron[2]; k++)
+    //         printf("%f\n", a[1][j][k]);
+    // }
 
-    printf("Tinh xong feedforward\n");
+    // printf("Tinh xong feedforward\n");
 }

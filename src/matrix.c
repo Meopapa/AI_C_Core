@@ -197,6 +197,39 @@ int MATRIX_Mul(Matrix* matrix_left, Matrix* matrix_right, Matrix** matrix_mul)
     return 1;
 }
 
+int MATRIX_PointwiseMul(Matrix* matrix_1, Matrix* matrix_2, Matrix** matrix_out)
+{
+    // 1. Kiểm tra con trỏ
+    if (matrix_1 == NULL || matrix_2 == NULL || matrix_out == NULL) return 0;
+
+    // 2. Kiểm tra kích thước: Phải Y HỆT nhau (Hàng == Hàng, Cột == Cột)
+    if (matrix_1->row != matrix_2->row || matrix_1->col != matrix_2->col) return 0;
+
+    // 3. Chuẩn bị ma trận kết quả
+    if (*matrix_out == NULL) {
+        // Nếu chưa cấp phát thì tạo mới
+        if (!MATRIX_Create(matrix_1->row, matrix_1->col, matrix_out)) return 0;
+    } else {
+        // Nếu đã có thì kiểm tra kích thước xem có khớp không
+        if ((*matrix_out)->row != matrix_1->row || (*matrix_out)->col != matrix_1->col) return 0;
+    }
+
+    // 4. Nhân từng phần tử (Element-wise)
+    int rows = matrix_1->row;
+    int cols = matrix_1->col;
+
+    for (int i = 0; i < rows; i++)
+    {
+        for (int j = 0; j < cols; j++)
+        {
+            // C[i][j] = A[i][j] * B[i][j]
+            (*matrix_out)->data[i][j] = matrix_1->data[i][j] * matrix_2->data[i][j];
+        }
+    }
+
+    return 1;
+}
+
 Matrix* MATRIX_trans(Matrix** matrix)
 {
     if (matrix == NULL || *matrix == NULL) return NULL;
