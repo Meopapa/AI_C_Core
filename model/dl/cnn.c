@@ -34,13 +34,13 @@ double LOSS_CrossEntropy(double y_pre, double y_output);
 
 // Convolutional LAYER
 void CONV_FeedForward(Tensor ***z_conv, Tensor ***a_conv, Tensor **w_conv, Matrix b_convo, double **channel);
-void COV_Backprop();
+void CONV_Backprop();
 
 // Flattening
 void TRANS_Flattening(Tensor **z_conv_last, Matrix *z_fcl_input);
 
 // FCL
-void FCL_FeedForward();
+void FCL_FeedForward(Matrix **z_fcl, Matrix **a_fcl, Matrix *w, Matrix *y_pre, Matrix b_fcl, double *neuron);
 void FCL_Backprop();
 
 /* CODE
@@ -256,6 +256,11 @@ void CONV_FeedForward(Tensor ***z_conv, Tensor ***a_conv, Tensor **w_conv, Matri
     }
 }
 
+void CONV_Backprop(Tensor ***a, Tensor ***z, Tensor **w, Tensor **e)
+{
+    
+}
+
 // Trans
 void TRANS_Flattening(Tensor **z_conv_last, Matrix *z_fcl_input)
 {
@@ -312,6 +317,32 @@ void FCL_FeedForward(Matrix **z_fcl, Matrix **a_fcl, Matrix *w, Matrix *y_pre, M
     }
 }
 
+void FCL_Backprop(Matrix *a, Matrix **e, Matrix *w, Matrix *z, Matrix *b, double *neuron)
+{
+    Matrix *w_t, *a_t;
+
+    w_t = malloc(SIZE);
+    a_t = malloc(SIZE);
+
+    for(int i = LAYER_FCL - 2; i > 0; i--)
+    {
+        MATRIX_Init(w[i].row, w[i].col, &w_t);
+        MATRIX_SetElement(w[i].data, &w_t);
+        MATRIX_trans(&w_t);
+        MATRIX_Mul(w_t, e[i + 1], &e[i]);
+
+        for(int j = 0; j < DATASET; j++)
+        {
+            for(int k = 0; k < (int)neuron[i]; k++)
+            {
+                if(i == LAYER_FCL - 2) ;
+                else e[i]->data[j][k] *= ACTIVATION_ReLU(z[i].data[i][j]);
+            }
+        }
+    }
+}
+
+// Main
 int main()
 {
     Matrix *z_fcl, *a_fcl, *w_fcl, *e_fcl, y_output, y_predict, b_fcl, b_conv;  
@@ -319,10 +350,10 @@ int main()
     double *neuron, **channel;
     int *pooling;
 
-    z_fcl = malloc(LAYER_FCL * SIZE);
-    a_fcl = malloc((LAYER_FCL - 1) * SIZE);
-    w_fcl = malloc((LAYER_FCL - 1) * SIZE);
-    e_fcl = malloc((LAYER_FCL - 1) * SIZE);
+    z_fcl = malloc(LAYER_FCL * sizeof(Matrix*));
+    a_fcl = malloc((LAYER_FCL - 1) * sizeof(Matrix*));
+    w_fcl = malloc((LAYER_FCL - 1) * sizeof(Matrix*));
+    e_fcl = malloc((LAYER_FCL - 1) * sizeof(Matrix*));
     b_fcl.data = malloc((LAYER_FCL - 1) * sizeof(double*));
 
     z_conv = malloc(LAYER_CONV * sizeof(Tensor**));

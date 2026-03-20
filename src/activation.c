@@ -1,49 +1,55 @@
-#include <stdio.h>
-#include <math.h>
-#include <float.h>
-#include "../lib/activation.h"
+#include "D:\AI\lib\activation.h"
 
-static inline double ACTIVATION_Sigmoid(double z)
+int TENSOR_Sigmoid(Tensor *t)
 {
-    return 1.0 / (1.0 + exp(-z));
+    assert(t != NULL && "tensor is null");
+    assert((t->row && t->collumn && t->depth) && "tensor dim invalid");
+
+    int n = t->row * t->collumn * t->depth;
+
+    for(int i = 0; i < n; i++) t->data[i] = 1.0/(1.0 + exp(-t->data[i]));
+
+    return 1;
 }
 
-double ACTIVATION_Softmax_FindMax(double *row, int length) 
-{
-    double max_val = -DBL_MAX; 
-    for(int j = 0; j < length; j++)
-        if (row[j] > max_val) max_val = row[j];
-    return max_val;
-}
+int TENSOR_Softmax(Tensor *t) {
+    assert(t != NULL && "tensor is null");
+    assert((t->row > 0 && t->collumn > 0 && t->depth > 0) && "tensor dim invalid");
 
-double ACTIVATION_Softmax_CalculateSumExp(double *row, int length, double max_val) 
-{
-    double sum = 0.0;
-    for(int j = 0; j < length; j++) 
-        sum += exp(row[j] - max_val);
-    return sum;
-}
+    for(int i = 0; i < t->depth; i++) {
+        for(int j = 0; j < t->row; j++) {
+            
+            int offset = TENSOR_Index(j, 0, i, t);
+            
+            double max = t->data[offset];
+            for(int k = 1; k < t->collumn; k++) {
+                if(t->data[offset + k] > max) {
+                    max = t->data[offset + k];
+                }
+            }
 
-static inline double ACTIVATION_Softmax_ComputeValue(double val, double max_val, double sum_exp) 
-{
-    return exp(val - max_val) / sum_exp;
-}
+            double sum = 0.0;
+            for(int k = 0; k < t->collumn; k++) {
+                t->data[offset + k] = exp(t->data[offset + k] - max);
+                sum += t->data[offset + k];
+            }
 
-void ACTIVATION_Softmax_Row(double *z_row, double *a_row, int length)
-{
-    // 1. Tìm Max (để ổn định số học, tránh tràn số khi exp)
-    double max_val = SOFTMAX_FindMax(z_row, length);
-
-    // 2. Tính tổng exp
-    double sum_exp = SOFTMAX_CalculateSumExp(z_row, length, max_val);
-
-    // 3. Tính từng phần tử
-    for(int j = 0; j < length; j++) {
-        a_row[j] = SOFTMAX_ComputeValue(z_row[j], max_val, sum_exp);
+            for(int k = 0; k < t->collumn; k++) {
+                t->data[offset + k] /= sum;
+            }
+        }
     }
+    return 1;
 }
 
-static inline double ACTIVATION_ReLU(double z)
+int TENSOR_ReLU(Tensor *t)
 {
-    return (z > 0.0) ? z : 0.0;
+    assert(t != NULL && "tensor is null");
+    assert((t->row && t->collumn && t->depth) && "tensor dim invalid");
+
+    int n = t->row * t->collumn * t->depth;
+
+    for(int i = 0; i < n; i++) if(t->data[i] < 0.0) t->data[i] = 0.0;
+
+    return 1;
 }

@@ -1,11 +1,14 @@
 #ifndef ACTIVATION_H
 #define ACTIVATION_H
 
-static inline double ACTIVATION_Sigmoid(double z);
-double ACTIVATION_Softmax_FindMax(double *row, int length);
-double ACTIVATION_Softmax_CalculateSumExp(double *row, int length, double max_val); 
-static inline double ACTIVATION_Softmax_ComputeValue(double val, double max_val, double sum_exp); 
-void ACTIVATION_Softmax_Row(double *z_row, double *a_row, int length);
-static inline double ACTIVATION_ReLU(double z);
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <assert.h>
+#include "D:\AI\lib\tensor.h"
+
+int TENSOR_Sigmoid(Tensor *t);
+int TENSOR_Softmax(Tensor *t);
+int TENSOR_ReLU(Tensor *t);
 
 #endif 

@@ -12,10 +12,18 @@ typedef struct Tensor
 
 #define T_SIZE sizeof(Tensor)
 
-static inline int TENSOR_TensorSize(int row, int collumn, int depth);
-static inline int TENSOR_Index(int c, int h, int w, int height, int width);
-int TENSOR_Create(Tensor *tensor, int row, int collumn, int depth);
+int TENSOR_TensorSize(Tensor *tensor);
+int TENSOR_Index(int r, int c, int d, Tensor *tensor);
+int TENSOR_Create(Tensor **tensor, int row, int collumn, int depth);
 int TENSOR_Init(Tensor **tensor);
 int TENSOR_Free(Tensor **tensor);
+double TENSOR_ScalarMul(Tensor *tensor_1, Tensor *tensor_2);
+Tensor *TENSOR_Matmul(Tensor *tensor_1, Tensor *tensor_2);
+Tensor *TENSOR_Add(Tensor *tensor_1, Tensor *tensor_2);
+Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2);
+int TENSOR_Transpose(Tensor *tensor, int *dim, int n);
+int TENSOR_Reshape(Tensor *tensor, int new_row, int new_collumn, int new_depth);
+int TENSOR_Mul(double num, Tensor *tensor);
+int TENSOR_Padding(Tensor *tensor, int pad_row, int pad_collumn, int pad_depth);
 
 #endif
