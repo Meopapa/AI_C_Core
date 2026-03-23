@@ -1,4 +1,4 @@
-#include "D:\AI\lib\tensor.h"
+#include "D:\AI_C\lib\tensor.h"
 
 // Create tensor
 int TENSOR_Create(Tensor **tensor, int row, int collumn, int depth)

@@ -1,4 +1,4 @@
-#include "D:\AI\lib\activation.h"
+#include "D:\AI_C\lib\activation.h"
 
 int TENSOR_Sigmoid(Tensor *t)
 {
