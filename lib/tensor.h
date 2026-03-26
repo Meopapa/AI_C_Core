@@ -3,11 +3,12 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <assert.h>
 
 typedef struct Tensor
 {
     double *data;
-    int row, collumn, depth;
+    int row, collumn, depth, dim;
 }Tensor;
 
 #define T_SIZE sizeof(Tensor)
@@ -21,6 +22,7 @@ double TENSOR_ScalarMul(Tensor *tensor_1, Tensor *tensor_2);
 Tensor *TENSOR_Matmul(Tensor *tensor_1, Tensor *tensor_2);
 Tensor *TENSOR_Add(Tensor *tensor_1, Tensor *tensor_2);
 Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2);
+int TENSOR_Unsqueeze(Tensor *tensor, int dim);
 int TENSOR_Transpose(Tensor *tensor, int *dim, int n);
 int TENSOR_Reshape(Tensor *tensor, int new_row, int new_collumn, int new_depth);
 int TENSOR_Mul(double num, Tensor *tensor);

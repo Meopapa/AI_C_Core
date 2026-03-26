@@ -181,3 +181,35 @@ int TENSOR_Mul(double num, Tensor *tensor)
 
     return 0;
 }
+
+int TENSOR_Unsqueeze(Tensor *tensor, int dim)
+{
+    assert(tensor && "Pointer error");
+    
+    int a;
+    a = dim;
+
+    switch(dim)
+    {
+        case 0:
+            tensor->dim = tensor->depth;
+            tensor->depth = tensor->collumn;
+            tensor->collumn = tensor->row;
+            tensor->row = a;
+            break;
+        case 1:
+            tensor->dim = tensor->depth;
+            tensor->depth = tensor->collumn;
+            tensor->collumn = a;
+            break;
+        case 2:
+            tensor->dim = tensor->depth;
+            tensor->depth = a;
+            break;
+        case 3:
+        default:
+            break;
+    }
+
+    return 1;
+}
