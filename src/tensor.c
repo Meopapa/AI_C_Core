@@ -275,3 +275,61 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
     }
     return 1;
 }
+
+/*
+** @brief Code nn.Linear
+*/
+int TENSOR_Linear(Tensor *imf, Tensor *omf, Tensor *weight, Tensor *bias)
+{
+    assert(imf && omf && weight && "Pointer error");
+    assert(imf->dim4 == weight->dim4 && omf->dim4 == weight->dim3 && omf->dim1 == imf->dim1 && omf->dim2 == imf->dim2 && omf->dim3 == imf->dim3 && weight->dim1 == 1 && weight->dim2 == 1 && "Invalid dimension");
+
+    if(bias) assert(omf->dim4 == bias->dim4 && bias->dim2 == 1 && bias->dim3 == 1 && bias->dim1 == 1 && "Bias dimension error");
+    
+/*
+    // for(int o_1 = 0; o_1 < omf->dim1; o_1++) 
+    // {
+    //     for(int o_2 = 0; o_2 < omf->dim2; o_2++)
+    //     {
+    //         for(int o_3 = 0; o_3 < omf->dim3; o_3++)
+    //         {
+    //             for(int o_4 = 0; o_4 < omf->dim4; o_4++)
+    //             {
+    //                 double sum = bias ? bias->data[o_4] : 0.0;
+    //                 for(int i_4 = 0; i_4 < imf->dim4; i_4++)
+    //                 {
+    //                     double input_val = imf->data[TENSOR_Index(o_1, o_2, o_3, i_4, imf)];
+    //                     double weight_val = weight->data[TENSOR_Index(0, 0, o_4, i_4, weight)];
+    //                     sum += input_val * weight_val;
+    //                 }
+    //                 omf->data[TENSOR_Index(o_1, o_2, o_3, o_4, omf)] = sum;
+    //             }
+    //         }
+    //     }
+    // }
+*/
+
+    int size = imf->dim1 * imf->dim2 * imf->dim3; 
+    int in_features = imf->dim4;
+    int out_features = omf->dim4;
+
+    for (int s = 0; s < size; s++) 
+    {
+        for (int o_f = 0; o_f < out_features; o_f++) 
+        {
+            double sum = bias ? bias->data[o_f] : 0.0;
+            
+            for (int i_f = 0; i_f < in_features; i_f++) 
+            {
+                
+                double input_val = imf->data[s * in_features + i_f];
+                
+                double weight_val = weight->data[TENSOR_Index(0, 0, o_f, i_f, weight)];
+                
+                sum += input_val * weight_val;
+            }
+            
+            omf->data[s * out_features + o_f] = sum;
+        }
+    }
+}

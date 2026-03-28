@@ -28,5 +28,6 @@ int TENSOR_Reshape(Tensor *tensor, int new_row, int new_collumn, int new_depth, 
 int TENSOR_Mul(double num, Tensor *tensor);
 int TENSOR_Padding(Tensor *tensor, int pad_row, int pad_collumn, int pad_depth);
 int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int stride, int padding, int groups);
+int TENSOR_Linear(Tensor *imf, Tensor *omf, Tensor *weight, Tensor *bias);
 
 #endif
