@@ -45,9 +45,9 @@ int TENSOR_Free(Tensor **tensor)
 }
 
 // Location
-int TENSOR_Index(int r, int c, int d, int dim4, Tensor *tensor) 
+int TENSOR_Index(int n, int c, int h, int w, Tensor *t) 
 {
-    return (dim4 * tensor->dim1 * tensor->dim2 * tensor->dim3) + (d * tensor->dim2 * tensor->dim1) + c * tensor->dim1 + r;
+    return ((n * t->dim2 + c) * t->dim3 + h) * t->dim4 + w;
 }
 
 int TENSOR_TensorSize(Tensor *tensor)
@@ -238,40 +238,32 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
     int in_channels_per_group = imf->dim2 / groups;
     int out_channels_per_group = omf->dim2 / groups;
 
-    for(int n = 0; n < omf->dim1; n++) 
-    {
-        for(int g = 0; g < groups; g++) 
-        {
-            for(int c_o = 0; c_o < out_channels_per_group; c_o++) 
-            {
+    for(int n = 0; n < omf->dim1; n++) {
+        for(int g = 0; g < groups; g++) {
+            for(int c_o = 0; c_o < out_channels_per_group; c_o++) {
                 int c_out = g * out_channels_per_group + c_o; 
+                double b_val = bias->data[c_out]; // Lấy bias một lần cho toàn bộ output map
 
-                for(int h_out = 0; h_out < omf->dim3; h_out++) 
-                {
-                    for(int w_out = 0; w_out < omf->dim4; w_out++) 
-                    {
-                        double sum = bias->data[c_out]; 
+                for(int h_out = 0; h_out < omf->dim3; h_out++) {
+                    for(int w_out = 0; w_out < omf->dim4; w_out++) {
+                        double sum = b_val; 
 
-                        for(int c_i = 0; c_i < in_channels_per_group; c_i++) 
-                        {
+                        for(int c_i = 0; c_i < in_channels_per_group; c_i++) {
                             int c_in = g * in_channels_per_group + c_i; 
 
-                            for(int h_k = 0; h_k < kernel->dim3; h_k++) 
-                            {
-                                for(int w_k = 0; w_k < kernel->dim4; w_k++) 
-                                {
-                                    int h_in = h_out * stride - padding + h_k;
+                            for(int h_k = 0; h_k < kernel->dim3; h_k++) {
+                                int h_in = h_out * stride - padding + h_k;
+                                if (h_in < 0 || h_in >= imf->dim3) continue; // Skip padding nhanh
+
+                                for(int w_k = 0; w_k < kernel->dim4; w_k++) {
                                     int w_in = w_out * stride - padding + w_k;
                                     
-                                    if (h_in >= 0 && h_in < imf->dim3 && w_in >= 0 && w_in < imf->dim4) 
-                                    {
+                                    if (w_in >= 0 && w_in < imf->dim4) {
+                                        // Sử dụng c_i thay vì c_in cho trọng số của group
                                         double input_val = imf->data[TENSOR_Index(n, c_in, h_in, w_in, imf)];
-                                        
                                         double weight_val = kernel->data[TENSOR_Index(c_out, c_i, h_k, w_k, kernel)];
-                                        
                                         sum += input_val * weight_val;
                                     }
-                                    else sum += 0;
                                 }
                             }
                         }
@@ -281,6 +273,5 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
             }
         }
     }
-
     return 1;
 }
