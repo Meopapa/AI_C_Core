@@ -22,7 +22,7 @@ int TENSOR_Softmax(Tensor *t) {
     for(int i = 0; i < t->dim3; i++) {
         for(int j = 0; j < t->dim1; j++) {
             
-            int offset = TENSOR_Index(j, 0, i, t);
+            int offset = TENSOR_Index(j, 0, i, 1, t);
             
             double max = t->data[offset];
             for(int k = 1; k < t->dim2; k++) {

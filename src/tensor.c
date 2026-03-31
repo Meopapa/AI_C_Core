@@ -100,19 +100,20 @@ Tensor *TENSOR_Matmul(Tensor *tensor_1, Tensor *tensor_2)
     return t;
 }
 
-Tensor *TENSOR_Add(Tensor *tensor_1, Tensor *tensor_2)
+int TENSOR_Add(Tensor *dest, Tensor *src)
 {
-    if(tensor_1 == NULL || tensor_2 == NULL) return NULL;
-    if(tensor_1->dim1 != tensor_2->dim1 || tensor_1->dim2 != tensor_2->dim2 || tensor_1->dim3 != tensor_2->dim3 || tensor_1->dim4 != tensor_2->dim4) return NULL;
+    if(dest == NULL || src == NULL) return 0;
+    if(dest->dim1 != src->dim1 || dest->dim2 != src->dim2 || 
+       dest->dim3 != src->dim3 || dest->dim4 != src->dim4) return 0;
 
-    Tensor* t = NULL;
-
-    if (!TENSOR_Create(&t, tensor_1->dim1, tensor_1->dim2, tensor_1->dim3, tensor_1->dim4)) return NULL;
-    TENSOR_Init(&t);
-
-    for(int i = 0; i < TENSOR_TensorSize(tensor_1); i++) t->data[i] = tensor_1->data[i] + tensor_2->data[i];
+    int size; 
+    size = TENSOR_TensorSize(dest);
+    for(int i = 0; i < size; i++) 
+    {
+        dest->data[i] += src->data[i];
+    }
     
-    return t;
+    return 1;
 }
 
 Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2)
@@ -130,35 +131,39 @@ Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2)
     return t;
 }
 
-int TENSOR_Transpose(Tensor *tensor, int *dimension, int n)
-{
-    if(tensor == NULL) return 0;
-    if(!(tensor->dim1 && tensor->dim2 && tensor->dim3 && tensor->dim4)) return 0;
-    if(n!=4) return 0;
-    if(dimension[0]*dimension[1]*dimension[2]*dimension[3] != TENSOR_TensorSize(tensor)) return 0;
+int TENSOR_Transpose(Tensor *tensor, int *dimension, int n) {
+    assert(tensor && "Pointer error");
 
-    Tensor *t = NULL;
+    Tensor *old = NULL;
+    TENSOR_Create(&old, tensor->dim1, tensor->dim2, tensor->dim3, tensor->dim4);
+    for(int i = 0; i < TENSOR_TensorSize(tensor); i++) old->data[i] = tensor->data[i];
 
-    TENSOR_Create(&t, tensor->dim1, tensor->dim2, tensor->dim3, tensor->dim4);
+    int dims[4] = {old->dim1, old->dim2, old->dim3, old->dim4};
+    int new_dims[4];
+    for(int i = 0; i < 4; i++) new_dims[i] = dims[dimension[i]];
 
-    for(int i = 0; i < TENSOR_TensorSize(tensor); i++) t->data[i] = tensor->data[i];
+    tensor->dim1 = new_dims[0];
+    tensor->dim2 = new_dims[1];
+    tensor->dim3 = new_dims[2];
+    tensor->dim4 = new_dims[3];
 
-    for(int m = 0; m < dimension[3]; m++)
-    {
-        for(int i = 0; i < dimension[2]; i++)
-        {
-            for(int j = 0; j < dimension[1]; j++)
-            {
-                for(int k = 0; k < dimension[0]; k++)
-                {
-                    tensor->data[m*dimension[0]*dimension[1]*dimension[2] + i*dimension[0]*dimension[1] + j*dimension[0]+ k] = t->data[TENSOR_Index(k, j, i, m, t)];
+    for (int i1 = 0; i1 < tensor->dim1; i1++) {
+        for (int i2 = 0; i2 < tensor->dim2; i2++) {
+            for (int i3 = 0; i3 < tensor->dim3; i3++) {
+                for (int i4 = 0; i4 < tensor->dim4; i4++) {
+                    
+                    int old_idx[4];
+                    int new_idx[4] = {i1, i2, i3, i4};
+                    for(int d = 0; d < 4; d++) old_idx[dimension[d]] = new_idx[d];
+
+                    double val = old->data[TENSOR_Index(old_idx[0], old_idx[1], old_idx[2], old_idx[3], old)];
+                    tensor->data[TENSOR_Index(i1, i2, i3, i4, tensor)] = val;
                 }
             }
         }
     }
 
-    TENSOR_Free(&t);
-
+    TENSOR_Free(&old);
     return 1;
 }
 
@@ -187,35 +192,32 @@ int TENSOR_Mul(double num, Tensor *tensor)
     return 0;
 }
 
-int TENSOR_Unsqueeze(Tensor *tensor, int dim4)
+int TENSOR_Unsqueeze(Tensor *tensor, int dim)
 {
     assert(tensor && "Pointer error");
+    assert(dim >= 0 && dim <= 3 && "Dim out of range for 4D struct");
     
-    int a;
-    a = dim4;
-
-    switch(dim4)
+    switch(dim)
     {
-        case 0:
-            tensor->dim4 = tensor->dim3;
-            tensor->dim3 = tensor->dim2;
-            tensor->dim2 = tensor->dim1;
-            tensor->dim1 = a;
+        case 0: 
+            tensor->dim1 = 1; 
             break;
-        case 1:
-            tensor->dim4 = tensor->dim3;
-            tensor->dim3 = tensor->dim2;
-            tensor->dim2 = a;
+        case 1: 
+            tensor->dim1 = tensor->dim2;
+            tensor->dim2 = 1;
             break;
         case 2:
-            tensor->dim4 = tensor->dim3;
-            tensor->dim3 = a;
+            tensor->dim1 = tensor->dim2;
+            tensor->dim2 = tensor->dim3;
+            tensor->dim3 = 1;
             break;
         case 3:
-        default:
+            tensor->dim1 = tensor->dim2;
+            tensor->dim2 = tensor->dim3;
+            tensor->dim3 = tensor->dim4;
+            tensor->dim4 = 1;
             break;
     }
-
     return 1;
 }
 
@@ -227,13 +229,15 @@ int TENSOR_Unsqueeze(Tensor *tensor, int dim4)
  * @param output    Kết quả [N, C_out, H_out, W_out]
  * @param groups    Số nhóm (1 cho Normal, C_in cho Depthwise)
  */
-int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int stride, int padding, int groups)
+int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int stride_h, int stride_w, int pad_h, int pad_w, int groups) 
 {
     // Kiểm tra con trỏ
     assert(imf && omf && kernel && bias && "Pointer error");
-    assert(stride > 0 && "Stride error");
+    assert(stride_h > 0 && stride_w > 0 && "Stride error");
     assert((imf->dim2 % groups == 0) && (omf->dim2 % groups == 0) && "Invalid groups");
     assert(!(kernel->dim2 - imf->dim2/groups || omf->dim2 - bias->dim1 || omf->dim2 - kernel->dim1 || omf->dim1 - imf->dim1) && "Invalid dimension");
+    assert(omf->dim3 == (imf->dim3 + 2 * pad_h - kernel->dim3) / stride_h + 1 && "Output height error");
+    assert(omf->dim4 == (imf->dim4 + 2 * pad_w - kernel->dim4) / stride_w + 1 && "Output width error");
 
     int in_channels_per_group = imf->dim2 / groups;
     int out_channels_per_group = omf->dim2 / groups;
@@ -252,11 +256,11 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
                             int c_in = g * in_channels_per_group + c_i; 
 
                             for(int h_k = 0; h_k < kernel->dim3; h_k++) {
-                                int h_in = h_out * stride - padding + h_k;
+                                int h_in = h_out * stride_h - pad_h + h_k;
                                 if (h_in < 0 || h_in >= imf->dim3) continue; // Skip padding nhanh
 
                                 for(int w_k = 0; w_k < kernel->dim4; w_k++) {
-                                    int w_in = w_out * stride - padding + w_k;
+                                    int w_in = w_out * stride_w - pad_w + w_k;
                                     
                                     if (w_in >= 0 && w_in < imf->dim4) {
                                         // Sử dụng c_i thay vì c_in cho trọng số của group
