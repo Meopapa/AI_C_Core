@@ -71,33 +71,50 @@ double TENSOR_ScalarMul(Tensor *tensor_1, Tensor *tensor_2)
     return sum;
 }
 
-Tensor *TENSOR_Matmul(Tensor *tensor_1, Tensor *tensor_2)
+/**
+ * @brief Nhân hai Tensor 4D (Batched Matrix Multiplication)
+ * Ánh xạ: [dim1, dim2, dim3, dim4] tương đương [Batch, Head, Rows, Cols]
+ * Phép tính: A[B, H, M, K] * B[B, H, K, N] = C[B, H, M, N]
+ */
+int TENSOR_MatMul(Tensor *A, Tensor *B, Tensor *C)
 {
-    if(tensor_1 == NULL || tensor_2 == NULL) return NULL;
-    if(tensor_1->dim2 != tensor_2->dim1 || tensor_1->dim3 != tensor_2->dim3) return NULL;
+    assert(A && B && C && "Pointer error");
+    
+    assert(A->dim1 == B->dim1 && A->dim2 == B->dim2 && "Batch/Head mismatch");
+    assert(A->dim4 == B->dim3 && "Inner matrix dimension mismatch (A->dim4 != B->dim3)");
+    assert(C->dim3 == A->dim3 && C->dim4 == B->dim4 && "Output dimension mismatch");
 
-    Tensor *t = NULL;
-    double num = 0.0;
+    int batches = A->dim1;
+    int heads = A->dim2;
+    int M = A->dim3;
+    int K = A->dim4; 
+    int N = B->dim4;
 
-    if (!TENSOR_Create(&t, tensor_1->dim1, tensor_2->dim2, tensor_1->dim3, 1)) return NULL;
-    TENSOR_Init(&t);
+    int total_size = TENSOR_TensorSize(C);
+    TENSOR_Init(&C);
 
-    for(int m = 0; m < tensor_1->dim3; m++)
-    {
-        for(int i = 0; i < tensor_1->dim1; i++)
-        {
-            for(int k = 0; k < tensor_2->dim1; k++)
-            {
-                num = tensor_1->data[TENSOR_Index(i,k,m,1,tensor_1)];
-                for(int j = 0; j < tensor_2->dim2; j++)
-                {
-                    t->data[TENSOR_Index(i,j,m,1,t)] += num * tensor_2->data[TENSOR_Index(k,j,m,1,tensor_2)];
+    for (int b = 0; b < batches; b++) {
+        for (int h = 0; h < heads; h++) {
+            
+            int offset_A = (b * heads + h) * (M * K);
+            int offset_B = (b * heads + h) * (K * N);
+            int offset_C = (b * heads + h) * (M * N);
+
+            for (int i = 0; i < M; i++) {
+                for (int k = 0; k < K; k++) {
+                    
+                    double a_val = A->data[offset_A + i * K + k];
+                    
+                    for (int j = 0; j < N; j++) {
+                        C->data[offset_C + i * N + j] += a_val * B->data[offset_B + k * N + j];
+                    }
                 }
             }
+            
         }
     }
 
-    return t;
+    return 1;
 }
 
 int TENSOR_Add(Tensor *dest, Tensor *src)
@@ -131,6 +148,7 @@ Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2)
     return t;
 }
 
+// Permute
 int TENSOR_Transpose(Tensor *tensor, int *dimension, int n) {
     assert(tensor && "Pointer error");
 
@@ -232,10 +250,10 @@ int TENSOR_Unsqueeze(Tensor *tensor, int dim)
 int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int stride_h, int stride_w, int pad_h, int pad_w, int groups) 
 {
     // Kiểm tra con trỏ
-    assert(imf && omf && kernel && bias && "Pointer error");
+    assert(imf && omf && kernel && "Pointer error");
     assert(stride_h > 0 && stride_w > 0 && "Stride error");
     assert((imf->dim2 % groups == 0) && (omf->dim2 % groups == 0) && "Invalid groups");
-    assert(!(kernel->dim2 - imf->dim2/groups || omf->dim2 - bias->dim1 || omf->dim2 - kernel->dim1 || omf->dim1 - imf->dim1) && "Invalid dimension");
+    assert(!(kernel->dim2 - imf->dim2/groups || omf->dim2 - bias->dim4 || omf->dim2 - kernel->dim1 || omf->dim1 - imf->dim1) && "Invalid dimension");
     assert(omf->dim3 == (imf->dim3 + 2 * pad_h - kernel->dim3) / stride_h + 1 && "Output height error");
     assert(omf->dim4 == (imf->dim4 + 2 * pad_w - kernel->dim4) / stride_w + 1 && "Output width error");
 
@@ -286,7 +304,7 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
 int TENSOR_Linear(Tensor *imf, Tensor *omf, Tensor *weight, Tensor *bias)
 {
     assert(imf && omf && weight && "Pointer error");
-    assert(imf->dim4 == weight->dim4 && omf->dim4 == weight->dim3 && omf->dim1 == imf->dim1 && omf->dim2 == imf->dim2 && omf->dim3 == imf->dim3 && weight->dim1 == 1 && weight->dim2 == 1 && "Invalid dimension");
+    assert(imf->dim4 == weight->dim4 && omf->dim4 == weight->dim3 && weight->dim1 == 1 && weight->dim2 == 1 && "Invalid dimension");
 
     if(bias) assert(omf->dim4 == bias->dim4 && bias->dim2 == 1 && bias->dim3 == 1 && bias->dim1 == 1 && "Bias dimension error");
     
@@ -336,4 +354,33 @@ int TENSOR_Linear(Tensor *imf, Tensor *omf, Tensor *weight, Tensor *bias)
             omf->data[s * out_features + o_f] = sum;
         }
     }
+}
+
+int TENSOR_Gather(Tensor *ifm, Tensor *ofm, int **indexs, int row, int col, int dim)
+{
+    assert(ifm && ofm && indexs && "Pointer error");
+    assert(dim >= 0 && dim <= 3 && "Dim out of range for 4D struct");
+    assert(ifm->dim1 == ofm->dim1 && ifm->dim2 == ofm->dim2 && ifm->dim3 == ofm->dim3 && ifm->dim4 == ofm->dim4 && "Input/Output dimension mismatch");
+
+    for(int d1 = 0; d1 < ifm->dim1; d1++)
+    {
+        for(int d2 = 0; d2 < ifm->dim2; d2++)
+        {
+            for(int d3 = 0; d3 < ifm->dim3; d3++)
+            {
+                for(int d4 = 0; d4 < ifm->dim4; d4++)
+                {
+                    int idx = indexs[d3][d4];
+                    int di1 = (dim == 0) ? idx : d1;
+                    int di2 = (dim == 1) ? idx : d2;
+                    int di3 = (dim == 2) ? idx : d3;
+                    int di4 = (dim == 3) ? idx : d4;
+                    double val = ifm->data[TENSOR_Index(di1, di2, di3, di4, ifm)];
+                    ofm->data[TENSOR_Index(d1, d2, d3, d4, ofm)] = val;
+                }
+            }
+        }
+    }
+
+    return 1;
 }

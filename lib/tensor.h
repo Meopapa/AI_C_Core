@@ -5,11 +5,17 @@
 #include <stdlib.h>
 #include <assert.h>
 
+/** 
+ * @brief Struct Tensor 4D: data 1D + 4 dimension (dim1, dim2, dim3, dim4)
+*/
 typedef struct Tensor
 {
     double *data; // Batch, channel, height, width - Batch, seqlen, feature
     int dim1, dim2, dim3, dim4; // Dùng từ dim4 đến dim1
 }Tensor;
+/*
+ * @brief Struct Tensor 4D: data 1D + 4 dimension {dim1, dim2, dim3, dim4}
+ */
 
 #define T_SIZE sizeof(Tensor)
 
@@ -19,7 +25,7 @@ int TENSOR_Create(Tensor **tensor, int dim1, int dim2, int dim3, int dim4);
 int TENSOR_Init(Tensor **tensor);
 int TENSOR_Free(Tensor **tensor);
 double TENSOR_ScalarMul(Tensor *tensor_1, Tensor *tensor_2);
-Tensor *TENSOR_Matmul(Tensor *tensor_1, Tensor *tensor_2);
+int TENSOR_MatMul(Tensor *A, Tensor *B, Tensor *C);
 int TENSOR_Add(Tensor *tensor_1, Tensor *tensor_2);
 Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2);
 int TENSOR_Unsqueeze(Tensor *tensor, int dim);

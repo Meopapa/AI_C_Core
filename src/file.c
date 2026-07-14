@@ -3,6 +3,8 @@
 int FILE_ReadTensorBinary(Tensor *t, char *path)
 {
     assert(t && path && "Pointer error");
+
+    printf("Reading tensor from file: %s\n", path);
     
     FILE *f = fopen(path, "rb");
     int num_elements;
