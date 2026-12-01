@@ -2,12 +2,8 @@
 #define FILE_H
 
 #include "tensor.h"
-#include <string.h>
-#include <assert.h>
 
-int FILE_ReadTensor();
-int FILE_WriteTensor();
-int FILE_Read();
-int FILE_Write();
+int FILE_ReadTensor(Tensor *tensor, const char *path);
+int FILE_WriteTensor(const Tensor *tensor, const char *path);
 
-#endif 
+#endif

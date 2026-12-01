@@ -1,295 +1,366 @@
-#include "D:\AI_C\lib\tensor.h"
+#include "tensor.h"
 
-// Create tensor
-int TENSOR_Create(Tensor **tensor, int dim1, int dim2, int dim3, int dim4)
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+static size_t shape_size(int ndim, const int *shape)
 {
-    if(tensor == NULL || !(dim1 * dim1 + dim2 * dim2 + dim3 * dim3)) return 0;
+    if (ndim <= 0 || shape == NULL) return 0;
 
-    // Cấp phát struct Tensor
-    *tensor = (Tensor *)malloc(T_SIZE);
-    if (*tensor == NULL) return 0;
-    
-    (*tensor)->dim1 = dim1;
-    (*tensor)->dim2 = dim2;
-    (*tensor)->dim3 = dim3;
-    (*tensor)->dim4 = dim4;
-    
-    // Cấp phát mảng data 1D
-    (*tensor)->data = (double *)malloc(TENSOR_TensorSize(*tensor) * sizeof(double));
-    if ((*tensor)->data == NULL) {
-        free(*tensor); // Chống rò rỉ nếu malloc thứ 2 thất bại
-        *tensor = NULL;
+    size_t size = 1;
+    for (int i = 0; i < ndim; ++i) {
+        if (shape[i] <= 0 || size > SIZE_MAX / (size_t)shape[i]) return 0;
+        size *= (size_t)shape[i];
+    }
+    return size;
+}
+
+static size_t index_from_coordinates(int ndim, const int *shape,
+                                     const int *coordinates)
+{
+    size_t index = 0;
+    for (int i = 0; i < ndim; ++i) {
+        if (coordinates[i] < 0 || coordinates[i] >= shape[i]) return SIZE_MAX;
+        index = index * (size_t)shape[i] + (size_t)coordinates[i];
+    }
+    return index;
+}
+
+static int shapes_equal(const Tensor *left, const Tensor *right)
+{
+    if (!left || !right || left->ndim != right->ndim) return 0;
+    for (int i = 0; i < left->ndim; ++i) {
+        if (left->shape[i] != right->shape[i]) return 0;
+    }
+    return 1;
+}
+
+size_t TENSOR_TensorSize(const Tensor *tensor)
+{
+    if (!tensor) return 0;
+    return shape_size(tensor->ndim, tensor->shape);
+}
+
+size_t TENSOR_Index(const Tensor *tensor, const int *indices)
+{
+    if (!tensor || !indices) return SIZE_MAX;
+    return index_from_coordinates(tensor->ndim, tensor->shape, indices);
+}
+
+int TENSOR_Create(Tensor **tensor, int ndim, const int *shape)
+{
+    if (!tensor || ndim <= 0 || !shape) return 0;
+    size_t size = shape_size(ndim, shape);
+    if (!size) return 0;
+
+    Tensor *created = malloc(sizeof(*created));
+    if (!created) return 0;
+
+    created->shape = malloc((size_t)ndim * sizeof(*created->shape));
+    created->data = malloc(size * sizeof(*created->data));
+    if (!created->shape || !created->data) {
+        free(created->shape);
+        free(created->data);
+        free(created);
         return 0;
     }
+
+    memcpy(created->shape, shape, (size_t)ndim * sizeof(*shape));
+    created->ndim = ndim;
+    *tensor = created;
     return 1;
 }
 
 int TENSOR_Init(Tensor **tensor)
 {
-    if(tensor == NULL || *tensor == NULL) return 0;
-
-    for(int i = 0; i < TENSOR_TensorSize(*tensor); i++)
-        (*tensor)->data[i] = 0.0;
-    
+    if (!tensor || !*tensor || !(*tensor)->data) return 0;
+    size_t size = TENSOR_TensorSize(*tensor);
+    if (!size) return 0;
+    memset((*tensor)->data, 0, size * sizeof(*(*tensor)->data));
     return 1;
 }
 
 int TENSOR_Free(Tensor **tensor)
 {
-    if (tensor == NULL || *tensor == NULL) return 0;
-    
-    free((*tensor)->data); // Giải phóng mảng trước
-    free(*tensor);         // Giải phóng struct sau
-    *tensor = NULL;        // Tránh lỗi Use-After-Free
+    if (!tensor || !*tensor) return 0;
+    free((*tensor)->data);
+    free((*tensor)->shape);
+    free(*tensor);
+    *tensor = NULL;
     return 1;
 }
 
-// Location
-int TENSOR_Index(int n, int c, int h, int w, Tensor *t) 
+double TENSOR_ScalarMul(const Tensor *tensor_1, const Tensor *tensor_2)
 {
-    return ((n * t->dim2 + c) * t->dim3 + h) * t->dim4 + w;
-}
+    if (!shapes_equal(tensor_1, tensor_2)) return 0.0;
 
-int TENSOR_TensorSize(Tensor *tensor)
-{
-    return tensor->dim1 * tensor->dim2 * tensor->dim3 * tensor->dim4;
-}
-
-// Operation
-double TENSOR_ScalarMul(Tensor *tensor_1, Tensor *tensor_2)
-{
-    if(tensor_1 == NULL || tensor_2 == NULL) return 0.0;
-    if(TENSOR_TensorSize(tensor_1) != TENSOR_TensorSize(tensor_2)) return 0.0;
-    if(tensor_1->dim1 != tensor_2->dim1 || tensor_1->dim2 != tensor_2->dim2 || tensor_1->dim3 != tensor_2->dim3 || tensor_1->dim4 != tensor_2->dim4) return 0.0;
-
-    double sum;
-    
-    sum = 0.0;
-    for(int i = 0; i < TENSOR_TensorSize(tensor_1); i++)
+    double sum = 0.0;
+    size_t size = TENSOR_TensorSize(tensor_1);
+    for (size_t i = 0; i < size; ++i) {
         sum += tensor_1->data[i] * tensor_2->data[i];
-
+    }
     return sum;
 }
 
-/**
- * @brief Nhân hai Tensor 4D (Batched Matrix Multiplication)
- * Ánh xạ: [dim1, dim2, dim3, dim4] tương đương [Batch, Head, Rows, Cols]
- * Phép tính: A[B, H, M, K] * B[B, H, K, N] = C[B, H, M, N]
- */
 int TENSOR_MatMul(Tensor *A, Tensor *B, Tensor *C)
 {
-    assert(A && B && C && "Pointer error");
-    
-    assert(A->dim1 == B->dim1 && A->dim2 == B->dim2 && "Batch/Head mismatch");
-    assert(A->dim4 == B->dim3 && "Inner matrix dimension mismatch (A->dim4 != B->dim3)");
-    assert(C->dim3 == A->dim3 && C->dim4 == B->dim4 && "Output dimension mismatch");
+    if (!A || !B || !C || A->ndim < 2 || A->ndim != B->ndim ||
+        A->ndim != C->ndim) return 0;
 
-    int batches = A->dim1;
-    int heads = A->dim2;
-    int M = A->dim3;
-    int K = A->dim4; 
-    int N = B->dim4;
+    int last = A->ndim - 1;
+    int matrix_row_axis = last - 1;
+    if (A->shape[last] != B->shape[matrix_row_axis] ||
+        C->shape[matrix_row_axis] != A->shape[matrix_row_axis] ||
+        C->shape[last] != B->shape[last]) return 0;
+    for (int i = 0; i < matrix_row_axis; ++i) {
+        if (A->shape[i] != B->shape[i] || A->shape[i] != C->shape[i]) return 0;
+    }
 
-    int total_size = TENSOR_TensorSize(C);
+    size_t batches = 1;
+    for (int i = 0; i < matrix_row_axis; ++i) {
+        batches *= (size_t)A->shape[i];
+    }
+    size_t rows = (size_t)A->shape[matrix_row_axis];
+    size_t inner = (size_t)A->shape[last];
+    size_t columns = (size_t)B->shape[last];
     TENSOR_Init(&C);
 
-    for (int b = 0; b < batches; b++) {
-        for (int h = 0; h < heads; h++) {
-            
-            int offset_A = (b * heads + h) * (M * K);
-            int offset_B = (b * heads + h) * (K * N);
-            int offset_C = (b * heads + h) * (M * N);
-
-            for (int i = 0; i < M; i++) {
-                for (int k = 0; k < K; k++) {
-                    
-                    double a_val = A->data[offset_A + i * K + k];
-                    
-                    for (int j = 0; j < N; j++) {
-                        C->data[offset_C + i * N + j] += a_val * B->data[offset_B + k * N + j];
-                    }
-                }
-            }
-            
-        }
-    }
-
-    return 1;
-}
-
-int TENSOR_Add(Tensor *dest, Tensor *src)
-{
-    if(dest == NULL || src == NULL) return 0;
-    if(dest->dim1 != src->dim1 || dest->dim2 != src->dim2 || 
-       dest->dim3 != src->dim3 || dest->dim4 != src->dim4) return 0;
-
-    int size; 
-    size = TENSOR_TensorSize(dest);
-    for(int i = 0; i < size; i++) 
-    {
-        dest->data[i] += src->data[i];
-    }
-    
-    return 1;
-}
-
-Tensor *TENSOR_Sub(Tensor *tensor_1, Tensor *tensor_2)
-{
-    if(tensor_1 == NULL || tensor_2 == NULL) return NULL;
-    if(tensor_1->dim1 != tensor_2->dim1 || tensor_1->dim2 != tensor_2->dim2 || tensor_1->dim3 != tensor_2->dim3 || tensor_1->dim4 != tensor_2->dim4) return NULL;
-
-    Tensor* t = NULL;
-
-    if (!TENSOR_Create(&t, tensor_1->dim1, tensor_1->dim2, tensor_1->dim3, tensor_1->dim4)) return NULL;
-    TENSOR_Init(&t);
-
-    for(int i = 0; i < TENSOR_TensorSize(tensor_1); i++) t->data[i] = tensor_1->data[i] - tensor_2->data[i];
-    
-    return t;
-}
-
-// Permute
-int TENSOR_Transpose(Tensor *tensor, int *dimension, int n) {
-    assert(tensor && "Pointer error");
-
-    Tensor *old = NULL;
-    TENSOR_Create(&old, tensor->dim1, tensor->dim2, tensor->dim3, tensor->dim4);
-    for(int i = 0; i < TENSOR_TensorSize(tensor); i++) old->data[i] = tensor->data[i];
-
-    int dims[4] = {old->dim1, old->dim2, old->dim3, old->dim4};
-    int new_dims[4];
-    for(int i = 0; i < 4; i++) new_dims[i] = dims[dimension[i]];
-
-    tensor->dim1 = new_dims[0];
-    tensor->dim2 = new_dims[1];
-    tensor->dim3 = new_dims[2];
-    tensor->dim4 = new_dims[3];
-
-    for (int i1 = 0; i1 < tensor->dim1; i1++) {
-        for (int i2 = 0; i2 < tensor->dim2; i2++) {
-            for (int i3 = 0; i3 < tensor->dim3; i3++) {
-                for (int i4 = 0; i4 < tensor->dim4; i4++) {
-                    
-                    int old_idx[4];
-                    int new_idx[4] = {i1, i2, i3, i4};
-                    for(int d = 0; d < 4; d++) old_idx[dimension[d]] = new_idx[d];
-
-                    double val = old->data[TENSOR_Index(old_idx[0], old_idx[1], old_idx[2], old_idx[3], old)];
-                    tensor->data[TENSOR_Index(i1, i2, i3, i4, tensor)] = val;
+    for (size_t batch = 0; batch < batches; ++batch) {
+        size_t a_offset = batch * rows * inner;
+        size_t b_offset = batch * inner * columns;
+        size_t c_offset = batch * rows * columns;
+        for (size_t row = 0; row < rows; ++row) {
+            for (size_t k = 0; k < inner; ++k) {
+                double value = A->data[a_offset + row * inner + k];
+                for (size_t column = 0; column < columns; ++column) {
+                    C->data[c_offset + row * columns + column] +=
+                        value * B->data[b_offset + k * columns + column];
                 }
             }
         }
     }
-
-    TENSOR_Free(&old);
     return 1;
 }
 
-int TENSOR_Reshape(Tensor *tensor, int new_row, int new_collumn, int new_depth, int new_dim)
+int TENSOR_Add(Tensor *dest, const Tensor *src)
 {
-    if(tensor == NULL) return 0;
-    if(!(tensor->dim1 && tensor->dim2 && tensor->dim3 && tensor->dim4)) return 0;
+    if (!shapes_equal(dest, src)) return 0;
+    size_t size = TENSOR_TensorSize(dest);
+    for (size_t i = 0; i < size; ++i) dest->data[i] += src->data[i];
+    return 1;
+}
 
-    tensor->dim1 = new_row;
-    tensor->dim2 = new_collumn;
-    tensor->dim3 = new_depth;
-    tensor->dim4 = new_dim;
+Tensor *TENSOR_Sub(const Tensor *tensor_1, const Tensor *tensor_2)
+{
+    if (!shapes_equal(tensor_1, tensor_2)) return NULL;
 
+    Tensor *result = NULL;
+    if (!TENSOR_Create(&result, tensor_1->ndim, tensor_1->shape)) return NULL;
+    size_t size = TENSOR_TensorSize(tensor_1);
+    for (size_t i = 0; i < size; ++i) {
+        result->data[i] = tensor_1->data[i] - tensor_2->data[i];
+    }
+    return result;
+}
+
+int TENSOR_Transpose(Tensor *tensor, const int *permutation, int ndim)
+{
+    if (!tensor || !permutation || ndim != tensor->ndim) return 0;
+
+    int *new_shape = malloc((size_t)ndim * sizeof(*new_shape));
+    int *coordinates = calloc((size_t)ndim, sizeof(*coordinates));
+    int *old_coordinates = malloc((size_t)ndim * sizeof(*old_coordinates));
+    unsigned char *seen = calloc((size_t)ndim, sizeof(*seen));
+    size_t size = TENSOR_TensorSize(tensor);
+    double *new_data = malloc(size * sizeof(*new_data));
+    if (!new_shape || !coordinates || !old_coordinates || !seen || !new_data) {
+        free(new_shape);
+        free(coordinates);
+        free(old_coordinates);
+        free(seen);
+        free(new_data);
+        return 0;
+    }
+
+    for (int i = 0; i < ndim; ++i) {
+        if (permutation[i] < 0 || permutation[i] >= ndim || seen[permutation[i]]) {
+            free(new_shape);
+            free(coordinates);
+            free(old_coordinates);
+            free(seen);
+            free(new_data);
+            return 0;
+        }
+        seen[permutation[i]] = 1;
+        new_shape[i] = tensor->shape[permutation[i]];
+    }
+
+    for (size_t new_index = 0; new_index < size; ++new_index) {
+        size_t remaining = new_index;
+        for (int axis = ndim - 1; axis >= 0; --axis) {
+            coordinates[axis] = (int)(remaining % (size_t)new_shape[axis]);
+            remaining /= (size_t)new_shape[axis];
+        }
+        for (int axis = 0; axis < ndim; ++axis) {
+            old_coordinates[permutation[axis]] = coordinates[axis];
+        }
+        size_t old_index = index_from_coordinates(ndim, tensor->shape, old_coordinates);
+        new_data[new_index] = tensor->data[old_index];
+    }
+
+    free(tensor->shape);
+    free(tensor->data);
+    tensor->shape = new_shape;
+    tensor->data = new_data;
+    free(coordinates);
+    free(old_coordinates);
+    free(seen);
+    return 1;
+}
+
+int TENSOR_Reshape(Tensor *tensor, int ndim, const int *new_shape)
+{
+    if (!tensor || !new_shape ||
+        shape_size(ndim, new_shape) != TENSOR_TensorSize(tensor)) return 0;
+
+    int *shape_copy = malloc((size_t)ndim * sizeof(*shape_copy));
+    if (!shape_copy) return 0;
+    memcpy(shape_copy, new_shape, (size_t)ndim * sizeof(*shape_copy));
+    free(tensor->shape);
+    tensor->shape = shape_copy;
+    tensor->ndim = ndim;
     return 1;
 }
 
 int TENSOR_Mul(double num, Tensor *tensor)
 {
-    if(tensor == NULL) return 0;
-    if(!(tensor->dim1 && tensor->dim2 && tensor->dim3 && tensor->dim4)) return 0;
-
-    if(num == 1) return 1;
-
-    for(int i = 0; i < TENSOR_TensorSize(tensor); i++) tensor->data[i] *= num;
-
-    return 0;
+    if (!tensor) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    if (!size) return 0;
+    for (size_t i = 0; i < size; ++i) tensor->data[i] *= num;
+    return 1;
 }
 
 int TENSOR_Unsqueeze(Tensor *tensor, int dim)
 {
-    assert(tensor && "Pointer error");
-    assert(dim >= 0 && dim <= 3 && "Dim out of range for 4D struct");
-    
-    switch(dim)
-    {
-        case 0: 
-            tensor->dim1 = 1; 
-            break;
-        case 1: 
-            tensor->dim1 = tensor->dim2;
-            tensor->dim2 = 1;
-            break;
-        case 2:
-            tensor->dim1 = tensor->dim2;
-            tensor->dim2 = tensor->dim3;
-            tensor->dim3 = 1;
-            break;
-        case 3:
-            tensor->dim1 = tensor->dim2;
-            tensor->dim2 = tensor->dim3;
-            tensor->dim3 = tensor->dim4;
-            tensor->dim4 = 1;
-            break;
+    if (!tensor || dim < 0 || dim > tensor->ndim) return 0;
+    int new_ndim = tensor->ndim + 1;
+    int *new_shape = malloc((size_t)new_ndim * sizeof(*new_shape));
+    if (!new_shape) return 0;
+
+    for (int i = 0, old_axis = 0; i < new_ndim; ++i) {
+        new_shape[i] = i == dim ? 1 : tensor->shape[old_axis++];
     }
+    free(tensor->shape);
+    tensor->shape = new_shape;
+    tensor->ndim = new_ndim;
     return 1;
 }
 
-/**
- * @brief Hàm Conv2d tổng quát hỗ trợ Groups (Depthwise, Pointwise, Normal)
- * * @param input     Dữ liệu vào [N, C_in, H_in, W_in]
- * @param weight    Trọng số [C_out, C_in/groups, K_h, K_w]
- * @param bias      Độ lệch [C_out] (có thể NULL)
- * @param output    Kết quả [N, C_out, H_out, W_out]
- * @param groups    Số nhóm (1 cho Normal, C_in cho Depthwise)
- */
-int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int stride_h, int stride_w, int pad_h, int pad_w, int groups) 
+int TENSOR_Padding(Tensor *tensor, int pad_row, int pad_column, int pad_depth)
 {
-    // Kiểm tra con trỏ
-    assert(imf && omf && kernel && "Pointer error");
-    assert(stride_h > 0 && stride_w > 0 && "Stride error");
-    assert((imf->dim2 % groups == 0) && (omf->dim2 % groups == 0) && "Invalid groups");
-    assert(!(kernel->dim2 - imf->dim2/groups || omf->dim2 - bias->dim4 || omf->dim2 - kernel->dim1 || omf->dim1 - imf->dim1) && "Invalid dimension");
-    assert(omf->dim3 == (imf->dim3 + 2 * pad_h - kernel->dim3) / stride_h + 1 && "Output height error");
-    assert(omf->dim4 == (imf->dim4 + 2 * pad_w - kernel->dim4) / stride_w + 1 && "Output width error");
+    if (!tensor || tensor->ndim < 3 || pad_row < 0 ||
+        pad_column < 0 || pad_depth < 0) return 0;
 
-    int in_channels_per_group = imf->dim2 / groups;
-    int out_channels_per_group = omf->dim2 / groups;
+    int *new_shape = malloc((size_t)tensor->ndim * sizeof(*new_shape));
+    if (!new_shape) return 0;
+    memcpy(new_shape, tensor->shape, (size_t)tensor->ndim * sizeof(*new_shape));
+    int first_axis = tensor->ndim - 3;
+    new_shape[first_axis] += 2 * pad_depth;
+    new_shape[first_axis + 1] += 2 * pad_row;
+    new_shape[first_axis + 2] += 2 * pad_column;
+    size_t new_size = shape_size(tensor->ndim, new_shape);
+    size_t old_size = TENSOR_TensorSize(tensor);
+    double *new_data = calloc(new_size, sizeof(*new_data));
+    int *coordinates = calloc((size_t)tensor->ndim, sizeof(*coordinates));
+    int *old_coordinates = malloc((size_t)tensor->ndim * sizeof(*old_coordinates));
+    if (!new_size || !new_data || !coordinates || !old_coordinates) {
+        free(new_shape);
+        free(new_data);
+        free(coordinates);
+        free(old_coordinates);
+        return 0;
+    }
 
-    for(int n = 0; n < omf->dim1; n++) {
-        for(int g = 0; g < groups; g++) {
-            for(int c_o = 0; c_o < out_channels_per_group; c_o++) {
-                int c_out = g * out_channels_per_group + c_o; 
-                double b_val = bias->data[c_out]; // Lấy bias một lần cho toàn bộ output map
+    for (size_t old_index = 0; old_index < old_size; ++old_index) {
+        size_t remaining = old_index;
+        for (int axis = tensor->ndim - 1; axis >= 0; --axis) {
+            old_coordinates[axis] = (int)(remaining % (size_t)tensor->shape[axis]);
+            remaining /= (size_t)tensor->shape[axis];
+        }
+        memcpy(coordinates, old_coordinates, (size_t)tensor->ndim * sizeof(*coordinates));
+        coordinates[first_axis] += pad_depth;
+        coordinates[first_axis + 1] += pad_row;
+        coordinates[first_axis + 2] += pad_column;
+        size_t new_index = index_from_coordinates(tensor->ndim, new_shape, coordinates);
+        new_data[new_index] = tensor->data[old_index];
+    }
 
-                for(int h_out = 0; h_out < omf->dim3; h_out++) {
-                    for(int w_out = 0; w_out < omf->dim4; w_out++) {
-                        double sum = b_val; 
+    free(tensor->shape);
+    free(tensor->data);
+    tensor->shape = new_shape;
+    tensor->data = new_data;
+    free(coordinates);
+    free(old_coordinates);
+    return 1;
+}
 
-                        for(int c_i = 0; c_i < in_channels_per_group; c_i++) {
-                            int c_in = g * in_channels_per_group + c_i; 
+int TENSOR_conv2d(const Tensor *input, Tensor *output, const Tensor *kernel,
+                  const Tensor *bias, int stride_h, int stride_w,
+                  int pad_h, int pad_w, int groups)
+{
+    if (!input || !output || !kernel || input->ndim != 4 ||
+        output->ndim != 4 || kernel->ndim != 4 ||
+        stride_h <= 0 || stride_w <= 0 || pad_h < 0 || pad_w < 0 ||
+        groups <= 0 || input->shape[1] % groups != 0 ||
+        output->shape[1] % groups != 0) return 0;
 
-                            for(int h_k = 0; h_k < kernel->dim3; h_k++) {
-                                int h_in = h_out * stride_h - pad_h + h_k;
-                                if (h_in < 0 || h_in >= imf->dim3) continue; // Skip padding nhanh
+    if (kernel->shape[0] != output->shape[1] ||
+        kernel->shape[1] != input->shape[1] / groups ||
+        output->shape[0] != input->shape[0] ||
+        output->shape[2] != (input->shape[2] + 2 * pad_h - kernel->shape[2]) / stride_h + 1 ||
+        output->shape[3] != (input->shape[3] + 2 * pad_w - kernel->shape[3]) / stride_w + 1)
+        return 0;
+    if (bias && (bias->ndim != 1 || bias->shape[0] != output->shape[1])) return 0;
 
-                                for(int w_k = 0; w_k < kernel->dim4; w_k++) {
-                                    int w_in = w_out * stride_w - pad_w + w_k;
-                                    
-                                    if (w_in >= 0 && w_in < imf->dim4) {
-                                        // Sử dụng c_i thay vì c_in cho trọng số của group
-                                        double input_val = imf->data[TENSOR_Index(n, c_in, h_in, w_in, imf)];
-                                        double weight_val = kernel->data[TENSOR_Index(c_out, c_i, h_k, w_k, kernel)];
-                                        sum += input_val * weight_val;
-                                    }
+    int in_channels_per_group = input->shape[1] / groups;
+    int out_channels_per_group = output->shape[1] / groups;
+    int input_coords[4], kernel_coords[4], output_coords[4];
+    for (int n = 0; n < output->shape[0]; ++n) {
+        for (int group = 0; group < groups; ++group) {
+            for (int out_local = 0; out_local < out_channels_per_group; ++out_local) {
+                int out_channel = group * out_channels_per_group + out_local;
+                for (int h = 0; h < output->shape[2]; ++h) {
+                    for (int w = 0; w < output->shape[3]; ++w) {
+                        double sum = bias ? bias->data[out_channel] : 0.0;
+                        for (int in_local = 0; in_local < in_channels_per_group; ++in_local) {
+                            int in_channel = group * in_channels_per_group + in_local;
+                            for (int kh = 0; kh < kernel->shape[2]; ++kh) {
+                                int ih = h * stride_h - pad_h + kh;
+                                if (ih < 0 || ih >= input->shape[2]) continue;
+                                for (int kw = 0; kw < kernel->shape[3]; ++kw) {
+                                    int iw = w * stride_w - pad_w + kw;
+                                    if (iw < 0 || iw >= input->shape[3]) continue;
+                                    input_coords[0] = n;
+                                    input_coords[1] = in_channel;
+                                    input_coords[2] = ih;
+                                    input_coords[3] = iw;
+                                    kernel_coords[0] = out_channel;
+                                    kernel_coords[1] = in_local;
+                                    kernel_coords[2] = kh;
+                                    kernel_coords[3] = kw;
+                                    sum += input->data[TENSOR_Index(input, input_coords)] *
+                                           kernel->data[TENSOR_Index(kernel, kernel_coords)];
                                 }
                             }
                         }
-                        omf->data[TENSOR_Index(n, c_out, h_out, w_out, omf)] = sum;
+                        output_coords[0] = n;
+                        output_coords[1] = out_channel;
+                        output_coords[2] = h;
+                        output_coords[3] = w;
+                        output->data[TENSOR_Index(output, output_coords)] = sum;
                     }
                 }
             }
@@ -298,89 +369,71 @@ int TENSOR_conv2d(Tensor *imf, Tensor *omf, Tensor *kernel, Tensor *bias, int st
     return 1;
 }
 
-/*
-** @brief Code nn.Linear
-*/
-int TENSOR_Linear(Tensor *imf, Tensor *omf, Tensor *weight, Tensor *bias)
+int TENSOR_Linear(const Tensor *input, Tensor *output, const Tensor *weight,
+                  const Tensor *bias)
 {
-    assert(imf && omf && weight && "Pointer error");
-    assert(imf->dim4 == weight->dim4 && omf->dim4 == weight->dim3 && weight->dim1 == 1 && weight->dim2 == 1 && "Invalid dimension");
+    if (!input || !output || !weight || input->ndim < 1 ||
+        output->ndim != input->ndim || weight->ndim != 2) return 0;
 
-    if(bias) assert(omf->dim4 == bias->dim4 && bias->dim2 == 1 && bias->dim3 == 1 && bias->dim1 == 1 && "Bias dimension error");
-    
-/*
-    // for(int o_1 = 0; o_1 < omf->dim1; o_1++) 
-    // {
-    //     for(int o_2 = 0; o_2 < omf->dim2; o_2++)
-    //     {
-    //         for(int o_3 = 0; o_3 < omf->dim3; o_3++)
-    //         {
-    //             for(int o_4 = 0; o_4 < omf->dim4; o_4++)
-    //             {
-    //                 double sum = bias ? bias->data[o_4] : 0.0;
-    //                 for(int i_4 = 0; i_4 < imf->dim4; i_4++)
-    //                 {
-    //                     double input_val = imf->data[TENSOR_Index(o_1, o_2, o_3, i_4, imf)];
-    //                     double weight_val = weight->data[TENSOR_Index(0, 0, o_4, i_4, weight)];
-    //                     sum += input_val * weight_val;
-    //                 }
-    //                 omf->data[TENSOR_Index(o_1, o_2, o_3, o_4, omf)] = sum;
-    //             }
-    //         }
-    //     }
-    // }
-*/
+    int input_axis = input->ndim - 1;
+    int output_axis = output->ndim - 1;
+    if (weight->shape[1] != input->shape[input_axis] ||
+        weight->shape[0] != output->shape[output_axis]) return 0;
+    for (int axis = 0; axis < input_axis; ++axis) {
+        if (input->shape[axis] != output->shape[axis]) return 0;
+    }
+    if (bias && (bias->ndim != 1 || bias->shape[0] != output->shape[output_axis]))
+        return 0;
 
-    int size = imf->dim1 * imf->dim2 * imf->dim3; 
-    int in_features = imf->dim4;
-    int out_features = omf->dim4;
-
-    for (int s = 0; s < size; s++) 
-    {
-        for (int o_f = 0; o_f < out_features; o_f++) 
-        {
-            double sum = bias ? bias->data[o_f] : 0.0;
-            
-            for (int i_f = 0; i_f < in_features; i_f++) 
-            {
-                
-                double input_val = imf->data[s * in_features + i_f];
-                
-                double weight_val = weight->data[TENSOR_Index(0, 0, o_f, i_f, weight)];
-                
-                sum += input_val * weight_val;
+    size_t rows = 1;
+    for (int axis = 0; axis < input_axis; ++axis) rows *= (size_t)input->shape[axis];
+    size_t in_features = (size_t)input->shape[input_axis];
+    size_t out_features = (size_t)output->shape[output_axis];
+    for (size_t row = 0; row < rows; ++row) {
+        for (size_t out = 0; out < out_features; ++out) {
+            double sum = bias ? bias->data[out] : 0.0;
+            for (size_t in = 0; in < in_features; ++in) {
+                sum += input->data[row * in_features + in] *
+                       weight->data[out * in_features + in];
             }
-            
-            omf->data[s * out_features + o_f] = sum;
+            output->data[row * out_features + out] = sum;
         }
     }
+    return 1;
 }
 
-int TENSOR_Gather(Tensor *ifm, Tensor *ofm, int **indexs, int row, int col, int dim)
+int TENSOR_Gather(const Tensor *input, Tensor *output, const int *indices,
+                  int index_count, int dim)
 {
-    assert(ifm && ofm && indexs && "Pointer error");
-    assert(dim >= 0 && dim <= 3 && "Dim out of range for 4D struct");
-    assert(ifm->dim1 == ofm->dim1 && ifm->dim2 == ofm->dim2 && ifm->dim3 == ofm->dim3 && ifm->dim4 == ofm->dim4 && "Input/Output dimension mismatch");
-
-    for(int d1 = 0; d1 < ifm->dim1; d1++)
-    {
-        for(int d2 = 0; d2 < ifm->dim2; d2++)
-        {
-            for(int d3 = 0; d3 < ifm->dim3; d3++)
-            {
-                for(int d4 = 0; d4 < ifm->dim4; d4++)
-                {
-                    int idx = indexs[d3][d4];
-                    int di1 = (dim == 0) ? idx : d1;
-                    int di2 = (dim == 1) ? idx : d2;
-                    int di3 = (dim == 2) ? idx : d3;
-                    int di4 = (dim == 3) ? idx : d4;
-                    double val = ifm->data[TENSOR_Index(di1, di2, di3, di4, ifm)];
-                    ofm->data[TENSOR_Index(d1, d2, d3, d4, ofm)] = val;
-                }
-            }
-        }
+    if (!input || !output || !indices || index_count <= 0 ||
+        dim < 0 || dim >= input->ndim || output->ndim != input->ndim) return 0;
+    for (int axis = 0; axis < input->ndim; ++axis) {
+        int expected = axis == dim ? index_count : input->shape[axis];
+        if (output->shape[axis] != expected) return 0;
+    }
+    for (int i = 0; i < index_count; ++i) {
+        if (indices[i] < 0 || indices[i] >= input->shape[dim]) return 0;
     }
 
+    size_t output_size = TENSOR_TensorSize(output);
+    int *coordinates = malloc((size_t)input->ndim * sizeof(*coordinates));
+    int *source_coordinates = malloc((size_t)input->ndim * sizeof(*source_coordinates));
+    if (!coordinates || !source_coordinates) {
+        free(coordinates);
+        free(source_coordinates);
+        return 0;
+    }
+    for (size_t index = 0; index < output_size; ++index) {
+        size_t remaining = index;
+        for (int axis = output->ndim - 1; axis >= 0; --axis) {
+            coordinates[axis] = (int)(remaining % (size_t)output->shape[axis]);
+            remaining /= (size_t)output->shape[axis];
+        }
+        memcpy(source_coordinates, coordinates, (size_t)input->ndim * sizeof(*coordinates));
+        source_coordinates[dim] = indices[coordinates[dim]];
+        output->data[index] = input->data[TENSOR_Index(input, source_coordinates)];
+    }
+    free(coordinates);
+    free(source_coordinates);
     return 1;
 }

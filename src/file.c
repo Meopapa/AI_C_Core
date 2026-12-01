@@ -1,36 +1,33 @@
-#include "D:\AI_C\lib\file.h"
+#include "file.h"
 
-int FILE_ReadTensorBinary(Tensor *t, char *path)
+#include <stdio.h>
+
+int FILE_ReadTensor(Tensor *tensor, const char *path)
 {
-    assert(t && path && "Pointer error");
+    if (!tensor || !tensor->data || !path) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    if (!size) return 0;
 
-    printf("Reading tensor from file: %s\n", path);
-    
-    FILE *f = fopen(path, "rb");
-    int num_elements;
-    size_t numofindex;
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
 
-    assert(f && "Can't open file");
-
-    fseek(f, 0, SEEK_END);
-    long long file_size = ftell(f);
-    rewind(f);
-
-    num_elements = file_size / sizeof(double);
-
-    assert(num_elements == TENSOR_TensorSize(t) && "Wrong file");
-
-    numofindex = fread(t->data, sizeof(double), num_elements, f);
-
-    assert(numofindex == num_elements && "Read file error");
-
-    fclose(f);
-
-    return 1;
+    int success = fread(tensor->data, sizeof(*tensor->data), size, file) == size;
+    if (success && fgetc(file) != EOF) success = 0;
+    if (ferror(file)) success = 0;
+    if (fclose(file) != 0) success = 0;
+    return success;
 }
 
-int FILE_WriteTensor(){}
+int FILE_WriteTensor(const Tensor *tensor, const char *path)
+{
+    if (!tensor || !tensor->data || !path) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    if (!size) return 0;
 
-int FILE_Read(){}
+    FILE *file = fopen(path, "wb");
+    if (!file) return 0;
 
-int FILE_Write(){}
+    int success = fwrite(tensor->data, sizeof(*tensor->data), size, file) == size;
+    if (fclose(file) != 0) success = 0;
+    return success;
+}

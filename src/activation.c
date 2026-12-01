@@ -1,257 +1,168 @@
-#include "D:\AI_C\lib\activation.h"
+#include "activation.h"
 
-int TENSOR_Sigmoid(Tensor *t)
+#include <math.h>
+#include <stddef.h>
+
+static int tensor_is_valid(const Tensor *tensor)
 {
-    assert(t != NULL && "tensor is null");
-    assert((t->dim1 && t->dim2 && t->dim3 && t->dim4) && "tensor dimension invalid");
+    return tensor && tensor->data && tensor->shape && tensor->ndim > 0 &&
+           TENSOR_TensorSize(tensor) > 0;
+}
 
-    int n = t->dim1 * t->dim2 * t->dim3 * t->dim4;
-
-    for(int i = 0; i < n; i++) t->data[i] = 1.0/(1.0 + exp(-t->data[i]));
-
+int TENSOR_Sigmoid(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i)
+        tensor->data[i] = 1.0 / (1.0 + exp(-tensor->data[i]));
     return 1;
 }
 
-int softmax_transpose(Tensor *t, int dim)
+int TENSOR_Softmax(Tensor *tensor, int dim, int method)
 {
-    assert(t && "tensor is null");
-    assert(dim >= 0 && dim < 4 && "invalid dimension");
+    if (!tensor_is_valid(tensor) || (method != 0 && method != 1)) return 0;
+    if (dim < 0) dim += tensor->ndim;
+    if (dim < 0 || dim >= tensor->ndim) return 0;
 
-    switch(dim) 
-    {
-        case 0:
-            TENSOR_Transpose(t, (int[]){1,2,3,0}, 4);
-            break;
-        case 1:
-            TENSOR_Transpose(t, (int[]){0,2,3,1}, 4);
-            break;
-        case 2:
-            TENSOR_Transpose(t, (int[]){0,1,3,2}, 4);
-            break;
-        case 3:
-            break;
-        default:
-            assert(0 && "invalid dimension");
-    }
+    size_t outer = 1;
+    size_t inner = 1;
+    for (int axis = 0; axis < dim; ++axis) outer *= (size_t)tensor->shape[axis];
+    for (int axis = dim + 1; axis < tensor->ndim; ++axis)
+        inner *= (size_t)tensor->shape[axis];
+    size_t target = (size_t)tensor->shape[dim];
 
-    for(int i1 = 0; i1 < t->dim1; i1++) 
-    {
-        for(int i2 = 0; i2 < t->dim2; i2++)
-        {
-            for(int i3 = 0; i3 < t->dim3; i3++)
-            {
-                int offset = TENSOR_Index(i1, i2, i3, 0, t);
-                double max = t->data[offset];
-                for(int i4 = 1; i4 < t->dim4; i4++) if(t->data[offset + i4] > max) max = t->data[offset + i4];
-
-                double sum = 0.0;
-                for(int i4 = 0; i4 < t->dim4; i4++) 
-                {
-                    t->data[offset + i4] = exp(t->data[offset + i4] - max);
-                    sum += t->data[offset + i4];
-                }
-
-                for(int i4 = 0; i4 < t->dim4; i4++) t->data[offset + i4] /= sum;
-            }
-        }
-    }
-
-    switch(dim) 
-    {
-        case 0:
-            TENSOR_Transpose(t, (int[]){3,0,1,2}, 4);
-            break;
-        case 1:
-            TENSOR_Transpose(t, (int[]){0,3,1,2}, 4);
-            break;
-        case 2:
-            TENSOR_Transpose(t, (int[]){0,1,3,2}, 4);
-            break;
-        case 3:
-            break;
-        default:
-            assert(0 && "invalid dimension");
-    }
-
-    return 1;
-}
-
-int softmax_stride(Tensor *t, int dim)
-{
-    assert(t && "tensor is null");
-    assert(dim >= 0 && dim < 4 && "invalid dimension");
-
-    int outer = 1;
-    int target = 1;
-    int inner = 1;
-
-    switch(dim)
-    {
-        case 0:
-            outer = 1;
-            target = t->dim1;
-            inner = t->dim2 * t->dim3 * t->dim4;
-            break;
-        case 1:
-            outer = t->dim1;
-            target = t->dim2;
-            inner = t->dim3 * t->dim4;
-            break;
-        case 2:
-            outer = t->dim1 * t->dim2;
-            target = t->dim3;
-            inner = t->dim4;
-            break;
-        case 3:
-            outer = t->dim1 * t->dim2 * t->dim3;
-            target = t->dim4;
-            inner = 1;
-            break;
-    }
-
-    for(int o = 0; o < outer; o++) 
-    {
-        for(int i = 0; i < inner; i++) 
-        {
-            int base_offset = o * (target * inner) + i;
-
-            double max = t->data[base_offset];
-            for(int j = 1; j < target; j++) {
-                double val = t->data[base_offset + j * inner];
-                if(val > max) max = val;
+    for (size_t o = 0; o < outer; ++o) {
+        for (size_t i = 0; i < inner; ++i) {
+            size_t base = o * target * inner + i;
+            double max_value = tensor->data[base];
+            for (size_t j = 1; j < target; ++j) {
+                double value = tensor->data[base + j * inner];
+                if (value > max_value) max_value = value;
             }
 
             double sum = 0.0;
-            for(int j = 0; j < target; j++) {
-                double exp_val = exp(t->data[base_offset + j * inner] - max);
-                t->data[base_offset + j * inner] = exp_val;
-                sum += exp_val;
+            for (size_t j = 0; j < target; ++j) {
+                size_t index = base + j * inner;
+                tensor->data[index] = exp(tensor->data[index] - max_value);
+                sum += tensor->data[index];
             }
-
-            for(int j = 0; j < target; j++) {
-                t->data[base_offset + j * inner] /= sum;
-            }
+            for (size_t j = 0; j < target; ++j)
+                tensor->data[base + j * inner] /= sum;
         }
     }
-
     return 1;
 }
 
-int TENSOR_Softmax(Tensor *t, int dim, int method) {
-    assert(t != NULL && "tensor is null");
-    assert((t->dim1 > 0 && t->dim2 > 0 && t->dim3 > 0 && t->dim4 > 0) && "tensor dimension invalid");
-    
-    /*
-    for(int i = 0; i < t->dim3; i++) {
-        for(int j = 0; j < t->dim1; j++) {
-            
-            int offset = TENSOR_Index(j, 0, i, 1, t);
-            
-            double max = t->data[offset];
-            for(int k = 1; k < t->dim2; k++) {
-                if(t->data[offset + k] > max) {
-                    max = t->data[offset + k];
-                }
-            }
+int TENSOR_ReLU(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i)
+        if (tensor->data[i] < 0.0) tensor->data[i] = 0.0;
+    return 1;
+}
 
-            double sum = 0.0;
-            for(int k = 0; k < t->dim2; k++) {
-                t->data[offset + k] = exp(t->data[offset + k] - max);
-                sum += t->data[offset + k];
-            }
+int TENSOR_GELU(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    const double sqrt_two_over_pi = 0.7978845608028654;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) {
+        double x = tensor->data[i];
+        tensor->data[i] = 0.5 * x *
+            (1.0 + tanh(sqrt_two_over_pi * (x + 0.044715 * x * x * x)));
+    }
+    return 1;
+}
 
-            for(int k = 0; k < t->dim2; k++) {
-                t->data[offset + k] /= sum;
-            }
+int TENSOR_Tanh(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) tensor->data[i] = tanh(tensor->data[i]);
+    return 1;
+}
+
+int TENSOR_Swish(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) {
+        double x = tensor->data[i];
+        tensor->data[i] = x / (1.0 + exp(-x));
+    }
+    return 1;
+}
+
+int TENSOR_HardSigmoid(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) {
+        double value = (tensor->data[i] + 3.0) / 6.0;
+        tensor->data[i] = value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+    }
+    return 1;
+}
+
+int TENSOR_HardSwish(Tensor *tensor)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) {
+        double x = tensor->data[i];
+        double gate = (x + 3.0) / 6.0;
+        if (gate < 0.0) gate = 0.0;
+        if (gate > 1.0) gate = 1.0;
+        tensor->data[i] = x * gate;
+    }
+    return 1;
+}
+
+int TENSOR_LeakyReLU(Tensor *tensor, double alpha)
+{
+    if (!tensor_is_valid(tensor)) return 0;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i)
+        if (tensor->data[i] < 0.0) tensor->data[i] *= alpha;
+    return 1;
+}
+
+int TENSOR_BiasNorm(Tensor *tensor, const Tensor *bias, double log_scale)
+{
+    if (!tensor_is_valid(tensor) || !bias || !bias->data ||
+        bias->ndim != 1 || bias->shape[0] != tensor->shape[tensor->ndim - 1])
+        return 0;
+
+    size_t channels = (size_t)bias->shape[0];
+    size_t rows = TENSOR_TensorSize(tensor) / channels;
+    double scale = exp(log_scale);
+    for (size_t row = 0; row < rows; ++row) {
+        size_t offset = row * channels;
+        double sum_squared_diff = 0.0;
+        for (size_t channel = 0; channel < channels; ++channel) {
+            double diff = tensor->data[offset + channel] - bias->data[channel];
+            sum_squared_diff += diff * diff;
         }
+        double inverse_std = 1.0 / sqrt(sum_squared_diff / channels + 1e-10);
+        for (size_t channel = 0; channel < channels; ++channel)
+            tensor->data[offset + channel] *= inverse_std * scale;
     }
-    */
-
-    if(method == 0) return softmax_transpose(t, dim);
-    else if(method == 1) return softmax_stride(t, dim);
-    else assert(0 && "invalid method");
-    
     return 1;
 }
 
-int TENSOR_ReLU(Tensor *t)
+int TENSOR_Swoosh(Tensor *tensor, char type)
 {
-    assert(t != NULL && "tensor is null");
-    assert((t->dim1 && t->dim2 && t->dim3 && t->dim4) && "tensor dimension invalid");
-
-    int n = t->dim1 * t->dim2 * t->dim3 * t->dim4;
-
-    for(int i = 0; i < n; i++) if(t->data[i] < 0.0) t->data[i] = 0.0;
-
-    return 1;
-}
-
-int TENSOR_Swoosh(Tensor *t, char type)
-{
-    assert(t && "Pointer error");
-    assert(!(type-108 && type-114 ) && "None type 'r' or 'l'");
-
-    double offset, linear, block;
-
-    if(!(type - 108))
-    {
-        offset = 4.0;
-        linear = 0.08;
-        block = 0.035;
+    if (!tensor_is_valid(tensor) || (type != 'l' && type != 'r')) return 0;
+    double offset = type == 'l' ? 4.0 : 1.0;
+    double linear = 0.08;
+    double block = type == 'l' ? 0.035 : 0.313261687;
+    size_t size = TENSOR_TensorSize(tensor);
+    for (size_t i = 0; i < size; ++i) {
+        double x = tensor->data[i];
+        double z = x - offset;
+        double softplus = z > 0.0 ? z + log1p(exp(-z)) : log1p(exp(z));
+        tensor->data[i] = softplus - linear * x - block;
     }
-    if(!(type - 114))
-    {
-        offset = 1.0;
-        linear = 0.08;
-        block = 0.313261687;
-    }
-
-    for(int i = 0; i < TENSOR_TensorSize(t); i++) t->data[i] = log(1+exp(t->data[i] - offset)) - linear*t->data[i] - block;
-
     return 1;
 }
-
-int TENSOR_Tanh(Tensor *t)
-{
-    assert(t != NULL && "tensor is null");
-    assert((t->dim1 && t->dim2 && t->dim3 && t->dim4) && "tensor dimension invalid");
-
-    int n = t->dim1 * t->dim2 * t->dim3 * t->dim4;
-
-    for(int i = 0; i < n; i++) t->data[i] = tanh(t->data[i]);
-
-    return 1;
-}
-
-int TENSOR_BiasNorm(Tensor *x, Tensor *bias, double log_scale)
-{
-    assert(x && bias && "Pointer error");
-    assert(x->dim4 == bias->dim1 || x->dim4 == bias->dim4); 
-
-    int outer_size = x->dim1 * x->dim2 * x->dim3; 
-    int num_channels = x->dim4; 
-    double eps = 1e-10;
-    double exp_log_scale = exp(log_scale);
-
-    for (int i = 0; i < outer_size; i++) 
-    {
-        int offset = i * num_channels;
-        double sum_sq_diff = 0.0;
-
-        for (int c = 0; c < num_channels; c++) 
-        {
-            double diff = x->data[offset + c] - bias->data[c];
-            sum_sq_diff += diff * diff;
-        }
-        
-        double mean_sq_diff = sum_sq_diff / num_channels;
-        
-        double inv_std = 1.0 / sqrt(mean_sq_diff + eps);
-        double final_scale = inv_std * exp_log_scale;
-
-        for (int c = 0; c < num_channels; c++) x->data[offset + c] *= final_scale;
-    }
-
-    return 1;
-}
-

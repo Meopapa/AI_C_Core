@@ -1,4 +1,4 @@
-#include "D:\AI_C\lib\loss.h" 
+#include "loss.h"
 
 double LOSS_mse(double *y, double *y_pred, int n)
 {
