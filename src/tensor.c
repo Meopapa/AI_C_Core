@@ -5,35 +5,47 @@
 #include <stdlib.h>
 #include <string.h>
 
-static size_t shape_size(int ndim, const int *shape)
+// Tính tổng số phần tử của một tensor
+static size_t shape_size(int ndim, const int *shape)     
 {
     if (ndim <= 0 || shape == NULL) return 0;
 
     size_t size = 1;
+
     for (int i = 0; i < ndim; ++i) {
         if (shape[i] <= 0 || size > SIZE_MAX / (size_t)shape[i]) return 0;
         size *= (size_t)shape[i];
     }
+
     return size;
 }
 
-static size_t index_from_coordinates(int ndim, const int *shape,
+
+// Chuyển tọa độ trong tensor nhiều nhiều thành chỉ số trong tensor 1 chiều 
+// tọa độ (n, c, h, w) trong tensor 4D [N, C, H, W] ---> index = ((n * C + c) * H + h) * W + w   (quy tắc Horner)
+static size_t index_from_coordinates(int ndim, const int *shape,     
                                      const int *coordinates)
 {
     size_t index = 0;
+
     for (int i = 0; i < ndim; ++i) {
         if (coordinates[i] < 0 || coordinates[i] >= shape[i]) return SIZE_MAX;
         index = index * (size_t)shape[i] + (size_t)coordinates[i];
     }
+
     return index;
 }
 
+
+// So sánh kích thước của 2 tensor *left và *right
 static int shapes_equal(const Tensor *left, const Tensor *right)
 {
     if (!left || !right || left->ndim != right->ndim) return 0;
+
     for (int i = 0; i < left->ndim; ++i) {
         if (left->shape[i] != right->shape[i]) return 0;
     }
+
     return 1;
 }
 
@@ -43,6 +55,7 @@ size_t TENSOR_TensorSize(const Tensor *tensor)
     return shape_size(tensor->ndim, tensor->shape);
 }
 
+// Hàm public để đổi tọa độ nhiều chiều sang chỉ số 1 chiều
 size_t TENSOR_Index(const Tensor *tensor, const int *indices)
 {
     if (!tensor || !indices) return SIZE_MAX;
@@ -307,6 +320,11 @@ int TENSOR_Padding(Tensor *tensor, int pad_row, int pad_column, int pad_depth)
     return 1;
 }
 
+// Phép tính 2D Convolution
+// Input size: [N, C_in,  H_in,  W_in] 
+// Kernel size: [C_out, C_in / groups, K_h, K_w]
+// Output size: [N, C_out, H_out, W_out]   
+// H_out = (H_in + 2 * pad_h - K_h) / stride_h + 1 (tương tự với W_out)
 int TENSOR_conv2d(const Tensor *input, Tensor *output, const Tensor *kernel,
                   const Tensor *bias, int stride_h, int stride_w,
                   int pad_h, int pad_w, int groups)
@@ -317,45 +335,64 @@ int TENSOR_conv2d(const Tensor *input, Tensor *output, const Tensor *kernel,
         groups <= 0 || input->shape[1] % groups != 0 ||
         output->shape[1] % groups != 0) return 0;
 
+
     if (kernel->shape[0] != output->shape[1] ||
         kernel->shape[1] != input->shape[1] / groups ||
         output->shape[0] != input->shape[0] ||
         output->shape[2] != (input->shape[2] + 2 * pad_h - kernel->shape[2]) / stride_h + 1 ||
         output->shape[3] != (input->shape[3] + 2 * pad_w - kernel->shape[3]) / stride_w + 1)
         return 0;
+
+    // bias chỉ được cộng 1 lần sâu mỗi lẫn kernel nhân tích vô hướng với cửa sổ trượt
     if (bias && (bias->ndim != 1 || bias->shape[0] != output->shape[1])) return 0;
 
     int in_channels_per_group = input->shape[1] / groups;
     int out_channels_per_group = output->shape[1] / groups;
+
+
     int input_coords[4], kernel_coords[4], output_coords[4];
-    for (int n = 0; n < output->shape[0]; ++n) {
-        for (int group = 0; group < groups; ++group) {
+
+    // 5 vòng lặp ngoài ---> chọn 1 output_pixel(n, out_channel, h, w)
+    for (int n = 0; n < output->shape[0]; ++n) {                        
+        for (int group = 0; group < groups; ++group) {                  
             for (int out_local = 0; out_local < out_channels_per_group; ++out_local) {
                 int out_channel = group * out_channels_per_group + out_local;
-                for (int h = 0; h < output->shape[2]; ++h) {
-                    for (int w = 0; w < output->shape[3]; ++w) {
+                for (int h = 0; h < output->shape[2]; ++h) {            
+                    for (int w = 0; w < output->shape[3]; ++w) {       
                         double sum = bias ? bias->data[out_channel] : 0.0;
+
+                        // 3 vòng lặp trong ---> kernel làm việc với từng ô patch trong từng group
                         for (int in_local = 0; in_local < in_channels_per_group; ++in_local) {
                             int in_channel = group * in_channels_per_group + in_local;
+
+                            // Tính chỉ số hàng và cột trong từng group
                             for (int kh = 0; kh < kernel->shape[2]; ++kh) {
                                 int ih = h * stride_h - pad_h + kh;
                                 if (ih < 0 || ih >= input->shape[2]) continue;
                                 for (int kw = 0; kw < kernel->shape[3]; ++kw) {
                                     int iw = w * stride_w - pad_w + kw;
                                     if (iw < 0 || iw >= input->shape[3]) continue;
+
+                                    // Tọa độ 4D của input_pixel(n, in_channel, ih, iw)
                                     input_coords[0] = n;
                                     input_coords[1] = in_channel;
                                     input_coords[2] = ih;
                                     input_coords[3] = iw;
+
+                                    // Tọa độ 4D của mỗi kernel_weight: (out_channel, in_local, kh, kw)
                                     kernel_coords[0] = out_channel;
                                     kernel_coords[1] = in_local;
                                     kernel_coords[2] = kh;
                                     kernel_coords[3] = kw;
+
+                                    // Cộng dồn tích vô hướng của kernel với từng patch
                                     sum += input->data[TENSOR_Index(input, input_coords)] *
                                            kernel->data[TENSOR_Index(kernel, kernel_coords)];
                                 }
                             }
                         }
+
+                        // Tọa độ 4D của output_pixel(n, out_channel, h, w) và gán value
                         output_coords[0] = n;
                         output_coords[1] = out_channel;
                         output_coords[2] = h;
@@ -366,8 +403,9 @@ int TENSOR_conv2d(const Tensor *input, Tensor *output, const Tensor *kernel,
             }
         }
     }
-    return 1;
+    return 1; 
 }
+
 
 int TENSOR_Linear(const Tensor *input, Tensor *output, const Tensor *weight,
                   const Tensor *bias)

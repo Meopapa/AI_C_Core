@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô phỏng toàn bộ TENSOR_conv2d</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --foreground: #0f172a;
+      --card: #ffffff;
+      --card-border: #e2e8f0;
+      --border: #cbd5e1;
+      --muted-foreground: #475569;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --chart-1: #0284c7;
+      --chart-2: #7c3aed;
+      --success: #16a34a;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0f172a;
+        --foreground: #f1f5f9;
+        --card: #1e293b;
+        --card-border: #334155;
+        --border: #475569;
+        --muted-foreground: #94a3b8;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --chart-1: #38bdf8;
+        --chart-2: #a78bfa;
+        --success: #22c55e;
+        --error: #f87171;
+      }
+    }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .code-line {
+      padding: 1px 8px;
+      border-left: 3px solid transparent;
+      white-space: pre;
+      transition: background-color 0.12s ease;
+    }
+    .code-line.active {
+      background: color-mix(in srgb, var(--primary) 16%, transparent);
+      border-left-color: var(--primary);
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .code-line.active-err {
+      background: color-mix(in srgb, var(--error) 16%, transparent);
+      border-left-color: var(--error);
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .code-line.active-ok {
+      background: color-mix(in srgb, var(--success) 16%, transparent);
+      border-left-color: var(--success);
+      color: var(--foreground);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div class="max-w-7xl mx-auto space-y-4">
+
+    <!-- Header & Controls -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-[var(--foreground)]">
+            Mô phỏng toàn bộ 8 vòng lặp của <span class="font-mono">TENSOR_conv2d</span>
+          </h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono">
+            input[2][4][3][3] · kernel[4][2][2][2] · bias[4]={10,20,30,40} · output[2][4][2][2] · stride=2 · pad=1 · groups=2
+          </p>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span id="cell-badge" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]"></span>
+          <span id="step-badge" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]"></span>
+        </div>
+      </div>
+
+      <!-- Buttons + Scrubber -->
+      <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--card-border)] text-xs">
+        <button id="btn-start" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-85">⏮ Đầu</button>
+        <button id="btn-prev-cell" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-85">⏪ Ô trước</button>
+        <button id="btn-prev" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-semibold hover:opacity-85">◀ Bước trước</button>
+        <button id="btn-play" class="px-3 py-1.5 rounded border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90">▶ Tự chạy</button>
+        <button id="btn-next" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-semibold hover:opacity-85">Bước sau ▶</button>
+        <button id="btn-next-cell" class="px-2.5 py-1.5 rounded border border-[var(--border)] bg-[var(--background)] hover:opacity-85">Ô sau ⏭</button>
+
+        <div class="flex items-center gap-1.5 ml-auto">
+          <span class="text-[var(--muted-foreground)]">Tốc độ:</span>
+          <button data-ms="1100" class="spd-btn px-2 py-1 rounded border">Chậm</button>
+          <button data-ms="550" class="spd-btn px-2 py-1 rounded border">Vừa</button>
+          <button data-ms="180" class="spd-btn px-2 py-1 rounded border">Nhanh</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs">
+        <span class="text-[var(--muted-foreground)] whitespace-nowrap">Tua nhanh:</span>
+        <input id="scrubber" type="range" min="0" max="1" value="0" class="w-full accent-[var(--primary)]" />
+      </div>
+    </div>
+
+    <!-- Main 2-column grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- LEFT COLUMN: Visual Multi-dimensional Arrays -->
+      <div class="lg:col-span-7 space-y-4 min-w-0">
+
+        <!-- Card 1: Active INPUT slices x Active KERNEL slices -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+            <h2 class="text-sm font-bold">1. Mảng INPUT &amp; KERNEL đang ghép đôi</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)]">
+              <span class="inline-flex items-center gap-1">
+                <span class="inline-block w-3 h-3 rounded-sm" style="background:var(--primary)"></span> Ô đang nhân
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="inline-block w-3 h-3 rounded-sm" style="border:1.5px dashed var(--error)"></span> Bị bỏ qua (continue)
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="inline-block w-3 h-3 rounded-sm" style="border:1.5px solid var(--chart-1)"></span> Khung 2×2 đang trượt
+              </span>
+            </div>
+          </div>
+
+          <div id="active-arrays" class="overflow-x-auto"></div>
+          <div id="inactive-note" class="text-xs text-[var(--muted-foreground)] pt-2 border-t border-[var(--card-border)]"></div>
+        </div>
+
+        <!-- Card 2: Full OUTPUT tensor [2][4][2][2] (all 32 clickable cells) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)]">
+            <h2 class="text-sm font-bold">2. Toàn bộ mảng OUTPUT <span class="font-mono font-normal text-xs text-[var(--muted-foreground)]">[N=2][C_out=4][H_out=2][W_out=2] = 32 ô</span></h2>
+            <span class="text-xs text-[var(--muted-foreground)]">Bấm vào bất kỳ ô nào để nhảy tới lúc tính ô đó</span>
+          </div>
+
+          <div id="output-all" class="space-y-3 overflow-x-auto"></div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: Current Step Explanation + Live C Code + Complete Symbol Glossary -->
+      <div class="lg:col-span-5 space-y-4 min-w-0">
+
+        <!-- Card 3: Step explanation -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2">
+          <h2 class="text-sm font-bold pb-1.5 border-b border-[var(--card-border)]">Máy tính đang làm gì ở bước này?</h2>
+          <div id="step-explain" class="text-xs sm:text-sm leading-relaxed space-y-2"></div>
+        </div>
+
+        <!-- Card 4: Highlighted C Code (exact lines 333-365 of tensor.c) -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
+            <h2 class="text-sm font-bold">Dòng code C đang chạy (<span class="font-mono text-xs font-normal">tensor.c: 333–365</span>)</h2>
+            <span id="line-badge" class="font-mono text-xs px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)]"></span>
+          </div>
+          <div id="c-code" class="font-mono text-xs overflow-x-auto leading-5 text-[var(--muted-foreground)]"></div>
+        </div>
+
+        <!-- Card 5: Live Symbol Glossary -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 sm:p-4 space-y-2">
+          <div class="pb-1.5 border-b border-[var(--card-border)]">
+            <h2 class="text-sm font-bold">Bảng giải thích đầy đủ các ký hiệu &amp; giá trị sống</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              Giá trị cột giữa tự cập nhật theo đúng bước bạn đang xem.
+            </p>
+          </div>
+          <div id="glossary" class="overflow-x-auto"></div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. DỮ LIỆU ĐẦY ĐỦ CHO TOÀN BỘ VÍ DỤ (N=2, C_in=4, H_in=3, W_in=3, groups=2)
+    // =========================================================================
+    const N = 2, C_IN = 4, H_IN = 3, W_IN = 3;
+    const C_OUT = 4, H_OUT = 2, W_OUT = 2;
+    const GROUPS = 2, IN_PER_G = C_IN / GROUPS, OUT_PER_G = C_OUT / GROUPS;
+    const KH = 2, KW = 2, STRIDE_H = 2, STRIDE_W = 2, PAD_H = 1, PAD_W = 1;
+    const BIAS = [10, 20, 30, 40];
+
+    const INPUT = [
+      // Ảnh n = 0 (giữ đúng các con số của ví dụ trước)
+      [
+        [[1, 2, 3], [4, 5, 6], [7, 8, 9]], // ch 0 (Group 0)
+        [[2, 0, 1], [0, 1, 0], [1, 0, 2]], // ch 1 (Group 0)
+        [[1, 1, 1], [1, 2, 3], [1, 4, 5]], // ch 2 (Group 1)
+        [[0, 0, 0], [0, 1, 0], [0, 0, 2]]  // ch 3 (Group 1)
+      ],
+      // Ảnh n = 1
+      [
+        [[2, 1, 0], [1, 3, 1], [0, 1, 2]], // ch 0 (Group 0)
+        [[1, 1, 0], [0, 2, 1], [1, 0, 1]], // ch 1 (Group 0)
+        [[0, 2, 1], [2, 1, 0], [1, 0, 3]], // ch 2 (Group 1)
+        [[1, 0, 1], [0, 1, 2], [2, 1, 0]]  // ch 3 (Group 1)
+      ]
+    ];
+
+    const KERNEL = [
+      // Bộ lọc 0 (out_channel = 0, Group 0)
+      [
+        [[1, 2], [3, 4]],
+        [[1, 0], [0, 1]]
+      ],
+      // Bộ lọc 1 (out_channel = 1, Group 0)
+      [
+        [[0, 1], [1, 0]],
+        [[2, 1], [0, 1]]
+      ],
+      // Bộ lọc 2 (out_channel = 2, Group 1)
+      [
+        [[1, 1], [1, 1]],
+        [[2, 0], [0, 3]]
+      ],
+      // Bộ lọc 3 (out_channel = 3, Group 1)
+      [
+        [[1, 0], [2, 1]],
+        [[0, 2], [1, 1]]
+      ]
+    ];
+
+    function flatInputIndex(n, c, h, w) {
+      return ((n * C_IN + c) * H_IN + h) * W_IN + w;
+    }
+    function flatKernelIndex(oc, il, kh, kw) {
+      return ((oc * IN_PER_G + il) * KH + kh) * KW + kw;
+    }
+    function flatOutputIndex(n, oc, h, w) {
+      return ((n * C_OUT + oc) * H_OUT + h) * W_OUT + w;
+    }
+
+    // =========================================================================
+    // 2. MÔ PHỎNG CHÍNH XÁC 8 VÒNG LẶP ĐỂ TẠO TOÀN BỘ CHUỖI BƯỚC (TIMELINE)
+    // =========================================================================
+    const steps = [];
+    const cellFirstStep = {}; // key "n-oc-h-w" -> step index
+    const cellFinalVal = {};  // key "n-oc-h-w" -> final number
+    const cellWriteStep = {}; // key "n-oc-h-w" -> step index when written
+    const cellOrder = [];     // list of firstStep indices for Prev/Next cell jump
+
+    let cellNumber = 0;
+    for (let n = 0; n < N; n++) {
+      for (let group = 0; group < GROUPS; group++) {
+        for (let out_local = 0; out_local < OUT_PER_G; out_local++) {
+          const out_channel = group * OUT_PER_G + out_local;
+          for (let h = 0; h < H_OUT; h++) {
+            for (let w = 0; w < W_OUT; w++) {
+              cellNumber++;
+              const cellKey = `${n}-${out_channel}-${h}-${w}`;
+              cellFirstStep[cellKey] = steps.length;
+              cellOrder.push(steps.length);
+
+              let sum = BIAS[out_channel];
+              steps.push({
+                type: 'init', cellNumber, cellKey,
+                n, group, out_local, out_channel, h, w,
+                in_local: null, in_channel: null, kh: null, kw: null, ih: null, iw: null,
+                sumBefore: 0, sumAfter: sum, iv: null, kv: null, prod: null
+              });
+
+              for (let in_local = 0; in_local < IN_PER_G; in_local++) {
+                const in_channel = group * IN_PER_G + in_local;
+                for (let kh = 0; kh < KH; kh++) {
+                  const ih = h * STRIDE_H - PAD_H + kh;
+                  if (ih < 0 || ih >= H_IN) {
+                    steps.push({
+                      type: 'skip-row', cellNumber, cellKey,
+                      n, group, out_local, out_channel, h, w,
+                      in_local, in_channel, kh, kw: null, ih, iw: null,
+                      sumBefore: sum, sumAfter: sum, iv: null, kv: null, prod: null
+                    });
+                    continue;
+                  }
+                  for (let kw = 0; kw < KW; kw++) {
+                    const iw = w * STRIDE_W - PAD_W + kw;
+                    if (iw < 0 || iw >= W_IN) {
+                      steps.push({
+                        type: 'skip-col', cellNumber, cellKey,
+                        n, group, out_local, out_channel, h, w,
+                        in_local, in_channel, kh, kw, ih, iw,
+                        sumBefore: sum, sumAfter: sum, iv: null, kv: null, prod: null
+                      });
+                      continue;
+                    }
+                    const iv = INPUT[n][in_channel][ih][iw];
+                    const kv = KERNEL[out_channel][in_local][kh][kw];
+                    const prod = iv * kv;
+                    const sumBefore = sum;
+                    sum += prod;
+                    steps.push({
+                      type: 'mul', cellNumber, cellKey,
+                      n, group, out_local, out_channel, h, w,
+                      in_local, in_channel, kh, kw, ih, iw,
+                      sumBefore, sumAfter: sum, iv, kv, prod
+                    });
+                  }
+                }
+              }
+
+              cellFinalVal[cellKey] = sum;
+              cellWriteStep[cellKey] = steps.length;
+              steps.push({
+                type: 'write', cellNumber, cellKey,
+                n, group, out_local, out_channel, h, w,
+                in_local: null, in_channel: null, kh: null, kw: null, ih: null, iw: null,
+                sumBefore: sum, sumAfter: sum, iv: null, kv: null, prod: null
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 3. STATE & CONTROLS
+    // =========================================================================
+    let idx = 0;
+    let timer = null;
+    let speedMs = 550;
+
+    const scrubber = document.getElementById('scrubber');
+    scrubber.max = steps.length - 1;
+
+    const btnStart = document.getElementById('btn-start');
+    const btnPrevCell = document.getElementById('btn-prev-cell');
+    const btnPrev = document.getElementById('btn-prev');
+    const btnPlay = document.getElementById('btn-play');
+    const btnNext = document.getElementById('btn-next');
+    const btnNextCell = document.getElementById('btn-next-cell');
+    const spdBtns = document.querySelectorAll('.spd-btn');
+
+    function stopPlay() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      btnPlay.textContent = '▶ Tự chạy';
+    }
+
+    function togglePlay() {
+      if (timer) {
+        stopPlay();
+        return;
+      }
+      if (idx >= steps.length - 1) idx = 0;
+      btnPlay.textContent = '⏸ Dừng';
+      timer = setInterval(() => {
+        if (idx < steps.length - 1) {
+          idx++;
+          render();
+        } else {
+          stopPlay();
+        }
+      }, speedMs);
+    }
+
+    btnStart.addEventListener('click', () => { stopPlay(); idx = 0; render(); });
+    btnPrev.addEventListener('click', () => { stopPlay(); if (idx > 0) { idx--; render(); } });
+    btnNext.addEventListener('click', () => { stopPlay(); if (idx < steps.length - 1) { idx++; render(); } });
+    btnPlay.addEventListener('click', togglePlay);
+
+    btnPrevCell.addEventListener('click', () => {
+      stopPlay();
+      const curStart = cellFirstStep[steps[idx].cellKey];
+      if (idx > curStart) {
+        idx = curStart;
+      } else {
+        const pos = cellOrder.indexOf(curStart);
+        if (pos > 0) idx = cellOrder[pos - 1];
+      }
+      render();
+    });
+
+    btnNextCell.addEventListener('click', () => {
+      stopPlay();
+      const curStart = cellFirstStep[steps[idx].cellKey];
+      const pos = cellOrder.indexOf(curStart);
+      if (pos < cellOrder.length - 1) {
+        idx = cellOrder[pos + 1];
+      } else {
+        idx = steps.length - 1;
+      }
+      render();
+    });
+
+    scrubber.addEventListener('input', e => {
+      stopPlay();
+      idx = Number(e.target.value);
+      render();
+    });
+
+    spdBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        speedMs = Number(btn.dataset.ms);
+        updateSpeedBtns();
+        if (timer) {
+          stopPlay();
+          togglePlay();
+        }
+      });
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight') { stopPlay(); if (idx < steps.length - 1) { idx++; render(); } }
+      if (e.key === 'ArrowLeft')  { stopPlay(); if (idx > 0) { idx--; render(); } }
+      if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+    });
+
+    function updateSpeedBtns() {
+      spdBtns.forEach(btn => {
+        const ms = Number(btn.dataset.ms);
+        if (ms === speedMs) {
+          btn.style.background = 'var(--primary)';
+          btn.style.color = 'var(--primary-foreground)';
+          btn.style.borderColor = 'var(--primary)';
+        } else {
+          btn.style.background = 'var(--background)';
+          btn.style.color = 'var(--foreground)';
+          btn.style.borderColor = 'var(--border)';
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. C CODE LINES (EXACT LINE NUMBERS 333-365 OF tensor.c)
+    // =========================================================================
+    const CODE_LINES = [
+      { ln: 333, text: 'for (int n = 0; n < output->shape[0]; ++n) {' },
+      { ln: 334, text: '  for (int group = 0; group < groups; ++group) {' },
+      { ln: 335, text: '    for (int out_local = 0; out_local < out_channels_per_group; ++out_local) {' },
+      { ln: 336, text: '      int out_channel = group * out_channels_per_group + out_local;' },
+      { ln: 337, text: '      for (int h = 0; h < output->shape[2]; ++h) {' },
+      { ln: 338, text: '        for (int w = 0; w < output->shape[3]; ++w) {' },
+      { ln: 339, text: '          double sum = bias ? bias->data[out_channel] : 0.0;' },
+      { ln: 340, text: '          for (int in_local = 0; in_local < in_channels_per_group; ++in_local) {' },
+      { ln: 341, text: '            int in_channel = group * in_channels_per_group + in_local;' },
+      { ln: 342, text: '            for (int kh = 0; kh < kernel->shape[2]; ++kh) {' },
+      { ln: 343, text: '              int ih = h * stride_h - pad_h + kh;' },
+      { ln: 344, text: '              if (ih < 0 || ih >= input->shape[2]) continue;' },
+      { ln: 345, text: '              for (int kw = 0; kw < kernel->shape[3]; ++kw) {' },
+      { ln: 346, text: '                int iw = w * stride_w - pad_w + kw;' },
+      { ln: 347, text: '                if (iw < 0 || iw >= input->shape[3]) continue;' },
+      { ln: 348, text: '                input_coords[0] = n;  input_coords[1] = in_channel;' },
+      { ln: 350, text: '                input_coords[2] = ih; input_coords[3] = iw;' },
+      { ln: 352, text: '                kernel_coords[0] = out_channel; kernel_coords[1] = in_local;' },
+      { ln: 354, text: '                kernel_coords[2] = kh;          kernel_coords[3] = kw;' },
+      { ln: 356, text: '                sum += input->data[TENSOR_Index(input, input_coords)] *' },
+      { ln: 357, text: '                       kernel->data[TENSOR_Index(kernel, kernel_coords)];' },
+      { ln: 361, text: '          output_coords[0] = n; output_coords[1] = out_channel;' },
+      { ln: 363, text: '          output_coords[2] = h; output_coords[3] = w;' },
+      { ln: 365, text: '          output->data[TENSOR_Index(output, output_coords)] = sum;' }
+    ];
+
+    function renderCode(st) {
+      const el = document.getElementById('c-code');
+      const lineBadge = document.getElementById('line-badge');
+      const activeLns = new Set();
+      const notes = {};
+      let cls = 'active';
+
+      if (st.type === 'init') {
+        activeLns.add(339);
+        notes[339] = `  // ◀ sum = ${st.sumAfter}`;
+        lineBadge.textContent = 'Dòng 339';
+      } else if (st.type === 'skip-row') {
+        activeLns.add(343);
+        activeLns.add(344);
+        notes[343] = `  // ih = ${st.ih}`;
+        notes[344] = `  // ◀ ĐÚNG → continue!`;
+        cls = 'active-err';
+        lineBadge.textContent = 'Dòng 343–344';
+      } else if (st.type === 'skip-col') {
+        activeLns.add(346);
+        activeLns.add(347);
+        notes[346] = `  // iw = ${st.iw}`;
+        notes[347] = `  // ◀ ĐÚNG → continue!`;
+        cls = 'active-err';
+        lineBadge.textContent = 'Dòng 346–347';
+      } else if (st.type === 'mul') {
+        [348, 350, 352, 354, 356, 357].forEach(l => activeLns.add(l));
+        notes[350] = `  // [${st.n},${st.in_channel},${st.ih},${st.iw}]`;
+        notes[354] = `  // [${st.out_channel},${st.in_local},${st.kh},${st.kw}]`;
+        notes[357] = `  // ◀ ${st.sumBefore} + ${st.iv}*${st.kv} = ${st.sumAfter}`;
+        cls = 'active-ok';
+        lineBadge.textContent = 'Dòng 348–357';
+      } else if (st.type === 'write') {
+        [361, 363, 365].forEach(l => activeLns.add(l));
+        notes[363] = `  // [${st.n},${st.out_channel},${st.h},${st.w}]`;
+        notes[365] = `  // ◀ ghi = ${st.sumAfter}`;
+        cls = 'active-ok';
+        lineBadge.textContent = 'Dòng 361–365';
+      }
+
+      el.innerHTML = CODE_LINES.map(line => {
+        const isAct = activeLns.has(line.ln);
+        const note = notes[line.ln] || '';
+        const lnLabel = String(line.ln).padStart(3, ' ');
+        return `<div class="code-line ${isAct ? cls : ''}">${lnLabel} | ${line.text}${note}</div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5. RENDER ACTIVE INPUT & KERNEL GRIDS (WITH COORDINATE AXES!)
+    // =========================================================================
+    function renderInputSlice(st, inLocal) {
+      const inCh = st.group * IN_PER_G + inLocal;
+      const isSliceActive = st.in_local === inLocal;
+      const winTop = st.h * STRIDE_H - PAD_H;
+      const winLeft = st.w * STRIDE_W - PAD_W;
+
+      let rowsHtml = `
+        <tr>
+          <th class="font-mono text-xs font-normal text-[var(--muted-foreground)] pr-1 pb-0.5 text-right">ih\\iw</th>
+          ${[-1, 0, 1, 2, 3].map(c =>
+            `<th class="font-mono text-xs font-normal text-[var(--muted-foreground)] pb-0.5 text-center">${c}</th>`
+          ).join('')}
+        </tr>
+      `;
+
+      for (let ih = -1; ih <= 3; ih++) {
+        rowsHtml += `<tr>`;
+        rowsHtml += `<td class="font-mono text-xs text-[var(--muted-foreground)] pr-1.5 text-right">${ih}</td>`;
+        for (let iw = -1; iw <= 3; iw++) {
+          const isPad = ih < 0 || ih >= H_IN || iw < 0 || iw >= W_IN;
+          const val = isPad ? 0 : INPUT[st.n][inCh][ih][iw];
+          const inWin = ih >= winTop && ih < winTop + KH && iw >= winLeft && iw < winLeft + KW;
+
+          let isHit = false, isSkip = false;
+          if (isSliceActive) {
+            if (st.type === 'mul' && ih === st.ih && iw === st.iw) isHit = true;
+            if (st.type === 'skip-row' && ih === st.ih && inWin) isSkip = true;
+            if (st.type === 'skip-col' && ih === st.ih && iw === st.iw) isSkip = true;
+          }
+
+          let style = 'width:28px;height:26px;';
+          if (isHit) {
+            style += 'background:var(--primary);color:var(--primary-foreground);border:2px solid var(--primary);font-weight:700;';
+          } else if (isSkip) {
+            style += 'background:var(--background);color:var(--error);border:2px dashed var(--error);font-weight:700;';
+          } else if (inWin) {
+            style += isPad
+              ? 'background:var(--background);color:var(--muted-foreground);border:1.5px dashed var(--chart-1);'
+              : 'background:var(--background);color:var(--foreground);border:1.5px solid var(--chart-1);font-weight:600;';
+          } else {
+            style += isPad
+              ? 'background:transparent;color:var(--muted-foreground);border:1px dashed var(--border);opacity:0.45;'
+              : 'background:var(--background);color:var(--foreground);border:1px solid var(--border);';
+          }
+
+          rowsHtml += `<td class="p-0.5"><div class="flex items-center justify-center font-mono text-xs rounded-sm" style="${style}">${val}</div></td>`;
+        }
+        rowsHtml += `</tr>`;
+      }
+
+      const dim = (st.type === 'init' || st.type === 'write' || isSliceActive) ? 'opacity-100' : 'opacity-45';
+      return `
+        <div class="p-2 rounded border ${isSliceActive ? 'border-[var(--primary)]' : 'border-[var(--card-border)]'} ${dim}">
+          <div class="font-mono text-xs font-semibold mb-1.5 flex items-center justify-between gap-2">
+            <span>input[n=${st.n}][in_ch=${inCh}]</span>
+            <span class="text-[var(--muted-foreground)] font-normal">Group ${st.group}</span>
+          </div>
+          <table class="border-collapse">${rowsHtml}</table>
+        </div>
+      `;
+    }
+
+    function renderKernelSlice(st, inLocal) {
+      const isSliceActive = st.in_local === inLocal;
+
+      let rowsHtml = `
+        <tr>
+          <th class="font-mono text-xs font-normal text-[var(--muted-foreground)] pr-1 pb-0.5 text-right">kh\\kw</th>
+          <th class="font-mono text-xs font-normal text-[var(--muted-foreground)] pb-0.5 text-center">0</th>
+          <th class="font-mono text-xs font-normal text-[var(--muted-foreground)] pb-0.5 text-center">1</th>
+        </tr>
+      `;
+
+      for (let kh = 0; kh < KH; kh++) {
+        rowsHtml += `<tr>`;
+        rowsHtml += `<td class="font-mono text-xs text-[var(--muted-foreground)] pr-1.5 text-right">${kh}</td>`;
+        for (let kw = 0; kw < KW; kw++) {
+          const val = KERNEL[st.out_channel][inLocal][kh][kw];
+          let isHit = false, isSkip = false;
+          if (isSliceActive) {
+            if (st.type === 'mul' && kh === st.kh && kw === st.kw) isHit = true;
+            if (st.type === 'skip-row' && kh === st.kh) isSkip = true;
+            if (st.type === 'skip-col' && kh === st.kh && kw === st.kw) isSkip = true;
+          }
+
+          let style = 'width:32px;height:30px;';
+          if (isHit) {
+            style += 'background:var(--primary);color:var(--primary-foreground);border:2px solid var(--primary);font-weight:700;';
+          } else if (isSkip) {
+            style += 'background:var(--background);color:var(--error);border:2px dashed var(--error);font-weight:700;';
+          } else {
+            style += 'background:var(--background);color:var(--foreground);border:1px solid var(--border);';
+          }
+
+          rowsHtml += `<td class="p-0.5"><div class="flex items-center justify-center font-mono text-xs rounded-sm" style="${style}">${val}</div></td>`;
+        }
+        rowsHtml += `</tr>`;
+      }
+
+      const dim = (st.type === 'init' || st.type === 'write' || isSliceActive) ? 'opacity-100' : 'opacity-45';
+      return `
+        <div class="p-2 rounded border ${isSliceActive ? 'border-[var(--primary)]' : 'border-[var(--card-border)]'} ${dim}">
+          <div class="font-mono text-xs font-semibold mb-1.5">
+            kernel[out=${st.out_channel}][in_local=${inLocal}]
+          </div>
+          <table class="border-collapse">${rowsHtml}</table>
+        </div>
+      `;
+    }
+
+    function renderActiveArrays(st) {
+      const container = document.getElementById('active-arrays');
+      const note = document.getElementById('inactive-note');
+
+      container.innerHTML = `
+        <div class="space-y-3 min-w-[460px]">
+          ${[0, 1].map(inLocal => `
+            <div class="flex items-center gap-3">
+              ${renderInputSlice(st, inLocal)}
+              <div class="font-mono text-base font-bold text-[var(--muted-foreground)]">×</div>
+              ${renderKernelSlice(st, inLocal)}
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      const otherGroup = st.group === 0 ? 1 : 0;
+      const otherCh0 = otherGroup * IN_PER_G;
+      const otherCh1 = otherCh0 + 1;
+      note.innerHTML =
+        `Đang ở <b class="text-[var(--foreground)]">ảnh n=${st.n}, Group ${st.group}</b> nên chỉ ghép ` +
+        `<span class="font-mono text-[var(--foreground)]">input[${st.n}][${st.group * 2}]</span> và ` +
+        `<span class="font-mono text-[var(--foreground)]">input[${st.n}][${st.group * 2 + 1}]</span> với 2 lát của ` +
+        `<span class="font-mono text-[var(--foreground)]">kernel[${st.out_channel}]</span>. ` +
+        `Hai kênh của Group ${otherGroup} (<span class="font-mono">input[${st.n}][${otherCh0}, ${otherCh1}]</span>) bị vách ngăn <span class="font-mono">groups=2</span> tách riêng nên không tham gia.`;
+    }
+
+    // =========================================================================
+    // 6. RENDER FULL 32-CELL OUTPUT TENSOR (CLICKABLE)
+    // =========================================================================
+    function renderAllOutputs(st) {
+      const container = document.getElementById('output-all');
+      let html = '';
+
+      for (let n = 0; n < N; n++) {
+        const isImgActive = n === st.n;
+        html += `
+          <div class="p-2.5 rounded border ${isImgActive ? 'border-[var(--chart-2)]' : 'border-[var(--card-border)]'} space-y-2 min-w-[480px]">
+            <div class="flex items-center justify-between text-xs font-mono">
+              <span class="font-bold ${isImgActive ? 'text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}">
+                Ảnh n = ${n} ${isImgActive ? '◀ đang tính' : ''}
+              </span>
+              <span class="text-[var(--muted-foreground)]">Group 0: out 0, 1 · Group 1: out 2, 3</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+        `;
+
+        for (let oc = 0; oc < C_OUT; oc++) {
+          const g = Math.floor(oc / OUT_PER_G);
+          const isChActive = n === st.n && oc === st.out_channel;
+          const borderCol = g === 0 ? 'var(--chart-1)' : 'var(--chart-2)';
+
+          html += `
+            <div class="p-1.5 rounded border" style="border-color:${isChActive ? borderCol : 'var(--card-border)'};border-width:${isChActive ? '1.5px' : '1px'}">
+              <div class="font-mono text-xs text-center mb-1 ${isChActive ? 'font-bold text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}">
+                out[${n}][${oc}] <span class="font-normal">(G${g})</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1">
+          `;
+
+          for (let h = 0; h < H_OUT; h++) {
+            for (let w = 0; w < W_OUT; w++) {
+              const key = `${n}-${oc}-${h}-${w}`;
+              const isCurrent = key === st.cellKey;
+              const isWritten = idx >= cellWriteStep[key];
+              let display = '·';
+              let cellStyle = 'height:28px;cursor:pointer;';
+
+              if (isCurrent) {
+                display = String(st.sumAfter);
+                if (st.type === 'write') {
+                  cellStyle += 'background:var(--success);color:var(--primary-foreground);border:2px solid var(--success);font-weight:700;';
+                } else {
+                  cellStyle += 'background:var(--primary);color:var(--primary-foreground);border:2px solid var(--primary);font-weight:700;';
+                }
+              } else if (isWritten) {
+                display = String(cellFinalVal[key]);
+                cellStyle += 'background:var(--background);color:var(--foreground);border:1px solid var(--border);font-weight:600;';
+              } else {
+                cellStyle += 'background:transparent;color:var(--muted-foreground);border:1px dashed var(--border);opacity:0.6;';
+              }
+
+              html += `
+                <button data-jump="${cellFirstStep[key]}" title="Bấm để xem tính output[${n}][${oc}][${h}][${w}]"
+                  class="jump-cell flex items-center justify-center font-mono text-xs rounded-sm hover:opacity-85"
+                  style="${cellStyle}">${display}</button>
+              `;
+            }
+          }
+
+          html += `</div></div>`;
+        }
+
+        html += `</div></div>`;
+      }
+
+      container.innerHTML = html;
+      container.querySelectorAll('.jump-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          stopPlay();
+          idx = Number(btn.dataset.jump);
+          render();
+        });
+      });
+    }
+
+    // =========================================================================
+    // 7. RENDER EXPLANATION & COMPLETE SYMBOL GLOSSARY
+    // =========================================================================
+    function renderExplanation(st) {
+      const el = document.getElementById('step-explain');
+      const outIdx1D = flatOutputIndex(st.n, st.out_channel, st.h, st.w);
+
+      if (st.type === 'init') {
+        el.innerHTML = `
+          <div class="p-2.5 rounded border border-[var(--border)] bg-[var(--background)]">
+            <div class="font-semibold text-[var(--foreground)]">Dòng 339 — Bắt đầu tính ô mới: <span class="font-mono">output[${st.n}][${st.out_channel}][${st.h}][${st.w}]</span></div>
+            <p class="mt-1 text-[var(--muted-foreground)]">
+              5 vòng ngoài đã cố định đúng 1 ô đích (ô thứ <b>${st.cellNumber}/32</b>).
+              Dòng 339 khởi tạo biến tổng <span class="font-mono text-[var(--foreground)]">sum = bias[${st.out_channel}] = ${st.sumAfter}</span> trước khi 3 vòng trong bắt đầu nhân cộng dồn.
+            </p>
+          </div>
+        `;
+      } else if (st.type === 'skip-row') {
+        el.innerHTML = `
+          <div class="p-2.5 rounded border bg-[var(--background)]" style="border-color:var(--error)">
+            <div class="font-semibold" style="color:var(--error)">✗ Dòng 343–344 — Gặp continue (bỏ qua cả hàng kh = ${st.kh})!</div>
+            <p class="mt-1 text-[var(--muted-foreground)]">
+              Tính <span class="font-mono text-[var(--foreground)]">ih = h * stride_h - pad_h + kh = ${st.h}*2 - 1 + ${st.kh} = ${st.ih}</span>.
+              Vì <span class="font-mono text-[var(--foreground)]">ih = ${st.ih}</span> nằm ngoài ảnh gốc (<span class="font-mono">0..2</span>), nó rơi vào viền đệm số <b>0</b>.
+              Lệnh <span class="font-mono text-[var(--foreground)]">continue</span> ở dòng 344 bỏ qua luôn cả vòng <span class="font-mono">kw</span>! Tổng <span class="font-mono text-[var(--foreground)]">sum</span> giữ nguyên <b>${st.sumAfter}</b>.
+            </p>
+          </div>
+        `;
+      } else if (st.type === 'skip-col') {
+        el.innerHTML = `
+          <div class="p-2.5 rounded border bg-[var(--background)]" style="border-color:var(--error)">
+            <div class="font-semibold" style="color:var(--error)">✗ Dòng 346–347 — Gặp continue (bỏ qua ô cột kw = ${st.kw})!</div>
+            <p class="mt-1 text-[var(--muted-foreground)]">
+              Hàng <span class="font-mono text-[var(--foreground)]">ih = ${st.ih}</span> hợp lệ, nhưng cột
+              <span class="font-mono text-[var(--foreground)]">iw = w * stride_w - pad_w + kw = ${st.w}*2 - 1 + ${st.kw} = ${st.iw}</span> rơi ra ngoài mép ảnh (<span class="font-mono">0..2</span>).
+              Lệnh <span class="font-mono text-[var(--foreground)]">continue</span> ở dòng 347 bỏ qua ô này vì <span class="font-mono">0 * kernel = 0</span>. Tổng <span class="font-mono text-[var(--foreground)]">sum</span> giữ nguyên <b>${st.sumAfter}</b>.
+            </p>
+          </div>
+        `;
+      } else if (st.type === 'mul') {
+        const inIdx1D = flatInputIndex(st.n, st.in_channel, st.ih, st.iw);
+        const kIdx1D = flatKernelIndex(st.out_channel, st.in_local, st.kh, st.kw);
+        el.innerHTML = `
+          <div class="p-2.5 rounded border bg-[var(--background)] space-y-1.5" style="border-color:var(--success)">
+            <div class="font-semibold" style="color:var(--success)">✓ Dòng 348–357 — Nhân 2 ô hợp lệ và cộng dồn vào sum</div>
+            <div class="font-mono text-xs text-[var(--foreground)]">
+              input[${st.n}][${st.in_channel}][${st.ih}][${st.iw}] (data[${inIdx1D}] = <b>${st.iv}</b>)
+              × kernel[${st.out_channel}][${st.in_local}][${st.kh}][${st.kw}] (data[${kIdx1D}] = <b>${st.kv}</b>)
+              = <b>${st.prod}</b>
+            </div>
+            <div class="font-mono text-xs text-[var(--foreground)]">
+              sum = ${st.sumBefore} + ${st.prod} = <b>${st.sumAfter}</b>
+            </div>
+          </div>
+        `;
+      } else if (st.type === 'write') {
+        el.innerHTML = `
+          <div class="p-2.5 rounded border bg-[var(--background)] space-y-1" style="border-color:var(--success)">
+            <div class="font-semibold" style="color:var(--success)">✓ Dòng 361–365 — Quét xong 3 vòng trong → Ghi kết quả vào output!</div>
+            <p class="text-[var(--muted-foreground)]">
+              Gán <span class="font-mono text-[var(--foreground)]">output[${st.n}][${st.out_channel}][${st.h}][${st.w}] = ${st.sumAfter}</span>
+              (tức <span class="font-mono text-[var(--foreground)]">output->data[${outIdx1D}] = ${st.sumAfter}</span>).
+              Sau bước này, vòng ngoài sẽ nhích sang ô tiếp theo!
+            </p>
+          </div>
+        `;
+      }
+    }
+
+    function renderGlossary(st) {
+      const inCoords = (st.type === 'mul')
+        ? `[${st.n}, ${st.in_channel}, ${st.ih}, ${st.iw}]`
+        : '—';
+      const kCoords = (st.type === 'mul')
+        ? `[${st.out_channel}, ${st.in_local}, ${st.kh}, ${st.kw}]`
+        : '—';
+      const outCoords = `[${st.n}, ${st.out_channel}, ${st.h}, ${st.w}]`;
+
+      const rows = [
+        ['n', `${st.n}`, 'Vòng 1: chỉ số tấm ảnh trong batch (0 hoặc 1)'],
+        ['group', `${st.group}`, 'Vòng 2: chỉ số nhóm hiện tại (do groups = 2 nên có nhóm 0 và 1)'],
+        ['out_local', `${st.out_local}`, 'Vòng 3: số thứ tự kênh ra cục bộ trong nhóm (đếm lại từ 0 mỗi nhóm)'],
+        ['out_channel', `${st.out_channel}`, `Kênh ra thật = group*2 + out_local = ${st.group}*2 + ${st.out_local}`],
+        ['h, w', `h=${st.h}, w=${st.w}`, 'Vòng 4 & 5: tọa độ hàng, cột của ô đang tính trên output (2×2)'],
+        ['bias', `bias[${st.out_channel}] = ${BIAS[st.out_channel]}`, 'Số cộng thêm cố định riêng cho kênh out_channel'],
+        ['sum', `${st.sumAfter}`, 'Biến cộng dồn giá trị của 1 ô output (khởi đầu = bias[out_channel])'],
+        ['in_local', st.in_local === null ? '—' : `${st.in_local}`, 'Vòng 6: chỉ số lát cắt của bộ lọc kernel (chỉ chạy 0..1 trong 1 nhóm)'],
+        ['in_channel', st.in_channel === null ? '—' : `${st.in_channel}`, st.in_channel === null ? 'Kênh vào thật trên input = group*2 + in_local' : `Kênh vào thật = group*2 + in_local = ${st.group}*2 + ${st.in_local}`],
+        ['kh, kw', st.kh === null ? '—' : `kh=${st.kh}, kw=${st.kw === null ? 'bỏ' : st.kw}`, 'Vòng 7 & 8: tọa độ hàng, cột bên trong lát kernel (2×2)'],
+        ['ih', st.ih === null ? '—' : `${st.ih}${st.ih < 0 || st.ih >= H_IN ? ' (ngoài biên)' : ''}`, st.ih === null ? 'Hàng quy đổi trên input: h * stride_h - pad_h + kh' : `= ${st.h}*2 - 1 + ${st.kh} = ${st.ih} (ảnh gốc chỉ có 0..2)`],
+        ['iw', st.iw === null ? '—' : `${st.iw}${st.iw < 0 || st.iw >= W_IN ? ' (ngoài biên)' : ''}`, st.iw === null ? 'Cột quy đổi trên input: w * stride_w - pad_w + kw' : `= ${st.w}*2 - 1 + ${st.kw} = ${st.iw} (ảnh gốc chỉ có 0..2)`],
+        ['input_coords', inCoords, 'Mảng 4 số [n, in_channel, ih, iw] đưa vào TENSOR_Index(input, ...)'],
+        ['kernel_coords', kCoords, 'Mảng 4 số [out_channel, in_local, kh, kw] đưa vào TENSOR_Index(kernel, ...)'],
+        ['output_coords', outCoords, 'Mảng 4 số [n, out_channel, h, w] đưa vào TENSOR_Index(output, ...)']
+      ];
+
+      document.getElementById('glossary').innerHTML = `
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--card-border)] text-left text-[var(--muted-foreground)]">
+              <th class="py-1.5 pr-2 font-semibold">Ký hiệu</th>
+              <th class="py-1.5 px-2 font-semibold whitespace-nowrap">Giá trị</th>
+              <th class="py-1.5 pl-2 font-semibold">Ý nghĩa trong code</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(([sym, val, desc]) => `
+              <tr class="border-b border-[var(--card-border)] last:border-0">
+                <td class="py-1.5 pr-2 font-mono font-semibold whitespace-nowrap text-[var(--foreground)]">${sym}</td>
+                <td class="py-1.5 px-2 font-mono whitespace-nowrap" style="color:${val.includes('ngoài biên') ? 'var(--error)' : 'var(--primary)'}">${val}</td>
+                <td class="py-1.5 pl-2 text-[var(--muted-foreground)]">${desc}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // =========================================================================
+    // 8. MASTER RENDER
+    // =========================================================================
+    function render() {
+      const st = steps[idx];
+      scrubber.value = idx;
+
+      document.getElementById('cell-badge').textContent = `Ô ${st.cellNumber} / 32`;
+      document.getElementById('step-badge').textContent = `Bước ${idx + 1} / ${steps.length}`;
+
+      btnPrev.disabled = idx === 0;
+      btnStart.disabled = idx === 0;
+      btnNext.disabled = idx === steps.length - 1;
+      btnPrev.style.opacity = idx === 0 ? '0.45' : '1';
+      btnStart.style.opacity = idx === 0 ? '0.45' : '1';
+      btnNext.style.opacity = idx === steps.length - 1 ? '0.45' : '1';
+
+      renderActiveArrays(st);
+      renderAllOutputs(st);
+      renderExplanation(st);
+      renderGlossary(st);
+      renderCode(st);
+    }
+
+    updateSpeedBtns();
+    render();
+  </script>
+</body>
+</html>
