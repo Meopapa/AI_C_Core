@@ -1,10 +1,6 @@
 #ifndef LOSS_H
 #define LOSS_H
 
-#include <stdio.h>
-#include <math.h>
-#include <assert.h>
-
 #define EPSILON 1e-15
 
 double LOSS_mse(double *y, double *y_pred, int n);

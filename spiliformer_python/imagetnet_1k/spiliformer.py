@@ -16,31 +16,72 @@ from spikingjelly.clock_driven import functional
 __all__ = ['SpiLiFormer_10_768',]
 
 class MLP(nn.Module):
+    """
+    Khối Spiking MLP (tương đương Feed-Forward Network trong Transformer truyền thống).
+    Thay vì dùng (Linear -> GELU -> Linear), SNN dùng chuỗi (Conv2d 1x1 -> BatchNorm2d -> LIF) x 2:
+      - Conv2d(kernel_size=1) đóng vai trò như lớp Fully Connected chiếu dọc theo chiều kênh C
+        tại từng điểm không gian (H, W) mà không cần permute chiều kênh xuống cuối.
+      - BatchNorm2d ổn định phân phối dòng điện đầu vào (và có thể gộp chung với Conv2d khi suy luận).
+      - MultiStepLIFNode thay thế hàm kích hoạt phi tuyến, tích hợp điện thế qua T bước thời gian
+        để phát chuỗi xung nhị phân {0, 1}.
+    """
     def __init__(self, in_features, hidden_features=None, out_features=None, drop=0.):
         super().__init__()
+        # Nếu không chỉ định out_features / hidden_features thì mặc định giữ bằng in_features.
+        # (Trong Transformer Block, hidden_features thường được truyền vào là int(dim * mlp_ratio), tức 4 * C,
+        #  còn out_features = None -> giữ bằng C để cộng khớp với nhánh tắt Residual: x = x + self.mlp(x)).
         out_features = out_features or in_features
         hidden_features = hidden_features or in_features
+
+        # --- Tầng 1: Mở rộng số kênh đặc trưng (C_in -> C_hidden) ---
         # self.fc1 = linear_unit(in_features, hidden_features)
+        # Conv2d 1x1 (stride=1, padding=0, bias=True): tổ hợp tuyến tính in_features kênh thành hidden_features kênh
         self.fc1_conv = nn.Conv2d(in_features, hidden_features, kernel_size=1, stride=1)
+        # Chuẩn hóa theo kênh trên tensor 4D [T*B, hidden_features, H, W]
         self.fc1_bn = nn.BatchNorm2d(hidden_features)
+        # Nơ-ron xung LIF đa bước thời gian:
+        #   - tau=2.0: hằng số thời gian rò rỉ điện thế màng (decay)
+        #   - detach_reset=True: ngắt gradient qua phép reset điện thế khi huấn luyện (surrogate gradient)
+        #   - backend='cupy': chạy kernel tăng tốc trên GPU (yêu cầu tensor đầu vào contiguous, 5D [T, ...])
         self.fc1_lif = MultiStepLIFNode(tau=2.0, detach_reset=True, backend='cupy')
 
+        # --- Tầng 2: Thu hẹp số kênh về kích thước đầu ra (C_hidden -> C_out) ---
         # self.fc2 = linear_unit(hidden_features, out_features)
         self.fc2_conv = nn.Conv2d(hidden_features, out_features, kernel_size=1, stride=1)
         self.fc2_bn = nn.BatchNorm2d(out_features)
         self.fc2_lif = MultiStepLIFNode(tau=2.0, detach_reset=True, backend='cupy')
         # self.drop = nn.Dropout(0.1)
 
+        # Lưu lại số kênh ẩn và kênh đầu ra để dùng khi reshape trong forward()
         self.c_hidden = hidden_features
         self.c_output = out_features
+
     def forward(self, x):
+        # Đầu vào x là tensor xung 5D:
+        #   T: số bước thời gian mô phỏng (time steps)
+        #   B: kích thước lô (batch size)
+        #   C: số kênh đầu vào (in_features)
+        #   W, H: kích thước không gian 2D của feature map (lưu ý thứ tự thực tế truyền từ Block là H, W)
         T,B,C,W,H = x.shape
+
+        # [Bước 1 - Tầng fc1]
+        # 1.1. x.flatten(0, 1): gộp T và B -> [T*B, C, W, H] vì Conv2d/BatchNorm2d chỉ nhận tensor 4D
+        #      (phép chiếu không gian 1x1 độc lập giữa các thời điểm nên tính song song cả T*B cùng lúc).
+        # 1.2. fc1_conv: chiếu kênh C -> c_hidden, shape trở thành [T*B, c_hidden, W, H].
         x = self.fc1_conv(x.flatten(0,1))
+        # 1.3. fc1_bn chuẩn hóa trên 4D, sau đó reshape tách lại trục thời gian T để về 5D [T, B, c_hidden, W, H].
+        #      .contiguous() đảm bảo dữ liệu nằm liên tiếp trong bộ nhớ cho backend 'cupy' của LIF.
         x = self.fc1_bn(x).reshape(T,B,self.c_hidden,W,H).contiguous()
+        # 1.4. fc1_lif: chạy động lực học LIF tuần tự theo chiều T (t = 0..T-1), xuất xung {0, 1} shape [T, B, c_hidden, W, H].
         x = self.fc1_lif(x)
 
+        # [Bước 2 - Tầng fc2]
+        # 2.1. Gộp lại T và B -> [T*B, c_hidden, W, H], rồi qua fc2_conv chiếu kênh c_hidden -> c_output.
         x = self.fc2_conv(x.flatten(0,1))
+        # 2.2. Chuẩn hóa fc2_bn và khôi phục lại tensor 5D [T, B, C, W, H].
+        #      (Lưu ý: code gốc viết C thay vì self.c_output vì trong Transformer Block mặc định c_output == C).
         x = self.fc2_bn(x).reshape(T,B,C,W,H).contiguous()
+        # 2.3. Đưa qua nơ-ron xung fc2_lif tạo chuỗi xung đầu ra cuối cùng [T, B, C, W, H].
         x = self.fc2_lif(x)
         return x
 

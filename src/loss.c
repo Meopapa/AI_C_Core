@@ -1,5 +1,8 @@
 #include "loss.h"
 
+#include <assert.h>
+#include <math.h>
+
 double LOSS_mse(double *y, double *y_pred, int n)
 {
     assert((y && y_pred) && "Pointer error");

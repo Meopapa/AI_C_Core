@@ -178,38 +178,39 @@ int TENSOR_BatchNorm(Tensor *tensor,
         !isfinite(eps) || eps <= 0.0)
         return 0;
 
-    int C = tensor->shape[1];
-    if (!tensor_is_valid(running_mean) || running_mean->ndim != 1 || running_mean->shape[0] != C ||
-        !tensor_is_valid(running_var)  || running_var->ndim != 1  || running_var->shape[0] != C)
+    if (!tensor_is_valid(running_mean) || running_mean->ndim != 1 || running_mean->shape[0] != tensor->shape[1] ||
+        !tensor_is_valid(running_var)  || running_var->ndim != 1  || running_var->shape[0] != tensor->shape[1])
         return 0;
 
-    if (weight && (!tensor_is_valid(weight) || weight->ndim != 1 || weight->shape[0] != C))
+    if (weight && (!tensor_is_valid(weight) || weight->ndim != 1 || weight->shape[0] != tensor->shape[1]))
         return 0;
-    if (bias && (!tensor_is_valid(bias) || bias->ndim != 1 || bias->shape[0] != C))
+    if (bias && (!tensor_is_valid(bias) || bias->ndim != 1 || bias->shape[0] != tensor->shape[1]))
         return 0;
 
-    for (int c = 0; c < C; ++c) {
+    for (int c = 0; c < tensor->shape[1]; ++c) {
         if (!isfinite(running_var->data[c]) || running_var->data[c] + eps <= 0.0)
             return 0;
     }
 
+    // Resize về [batch, channels, spatial]
     size_t batch = (size_t)tensor->shape[0];
-    size_t channels = (size_t)C;
+    size_t channels = (size_t)tensor->shape[1];
     size_t spatial = 1;
     for (int axis = 2; axis < tensor->ndim; ++axis)
         spatial *= (size_t)tensor->shape[axis];
 
+
+    // y = ((x - running_mean) / sqrt(running_var + eps)) * weight + bias
+    // scale = weight / sqrt(running_var + eps)
+    // shift = bias - running_mean * scale
     for (size_t c = 0; c < channels; ++c) {
-        double mean = running_mean->data[c];
-        double inv_std = 1.0 / sqrt(running_var->data[c] + eps);
-        double gamma = weight ? weight->data[c] : 1.0;
-        double beta = bias ? bias->data[c] : 0.0;
-        double scale = gamma * inv_std;
+        double scale = (weight ? weight->data[c] : 1.0) / sqrt(running_var->data[c] + eps);
+        double shift = (bias ? bias->data[c] : 0.0) - running_mean->data[c] * scale;
 
         for (size_t n = 0; n < batch; ++n) {
-            size_t base = (n * channels + c) * spatial;
+            size_t offset = (n * channels + c) * spatial;
             for (size_t s = 0; s < spatial; ++s) {
-                tensor->data[base + s] = (tensor->data[base + s] - mean) * scale + beta;
+                tensor->data[offset + s] = tensor->data[offset + s] * scale + shift;
             }
         }
     }

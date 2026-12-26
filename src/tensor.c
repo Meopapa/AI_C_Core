@@ -320,15 +320,16 @@ int TENSOR_Padding(Tensor *tensor, int pad_row, int pad_column, int pad_depth)
     return 1;
 }
 
-// Phép tính 2D Convolution
-// Input size: [N, C_in,  H_in,  W_in] 
-// Kernel size: [C_out, C_in / groups, K_h, K_w]
-// Output size: [N, C_out, H_out, W_out]   
-// H_out = (H_in + 2 * pad_h - K_h) / stride_h + 1 (tương tự với W_out)
+
+
 int TENSOR_conv2d(const Tensor *input, Tensor *output, const Tensor *kernel,
                   const Tensor *bias, int stride_h, int stride_w,
                   int pad_h, int pad_w, int groups)
 {
+    // Input size: [N, C_in,  H_in,  W_in] 
+    // Kernel size: [C_out, C_in / groups, K_h, K_w]
+    // Output size: [N, C_out, H_out, W_out]   
+    // H_out = (H_in + 2 * pad_h - K_h) / stride_h + 1 (tương tự với W_out)
     if (!input || !output || !kernel || input->ndim != 4 ||
         output->ndim != 4 || kernel->ndim != 4 ||
         stride_h <= 0 || stride_w <= 0 || pad_h < 0 || pad_w < 0 ||
