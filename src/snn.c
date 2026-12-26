@@ -27,7 +27,7 @@ static int compute_output_dim(int input_dim, int kernel_size,
 
 
 
-int SNN_MultiStepLIF(const Tensor *input, Tensor *spikes, Tensor *voltage,
+int SNN_MultiStepLIF(const Tensor *input, Tensor *spikes,
                      double tau, double threshold, double reset)
 {
     size_t input_size = tensor_size(input);
@@ -41,44 +41,19 @@ int SNN_MultiStepLIF(const Tensor *input, Tensor *spikes, Tensor *voltage,
         !isfinite(threshold) || !isfinite(reset) || threshold <= reset)
         return 0;
 
-    if (voltage) {
-        int scalar_shape[] = {1};
-        int ndim = input->ndim == 1 ? 1 : input->ndim - 1;
-        const int *shape = input->ndim == 1 ? scalar_shape : input->shape + 1;
-
-        if (!tensor_size(voltage) || voltage->ndim != ndim ||
-            memcmp(voltage->shape, shape, (size_t)ndim * sizeof(int)) != 0 ||
-            voltage->data == input->data || voltage->data == spikes->data)
-            return 0;
-    }
-
     size_t neurons = input_size / (size_t)steps;
     double inv_tau = 1.0 / tau;
     double decay = 1.0 - inv_tau;
     double reset_term = reset * inv_tau;
 
-    if (voltage) {
-        double *v = voltage->data;
+    for (size_t i = 0; i < neurons; ++i) {
+        double u = reset;
         for (int t = 0; t < steps; ++t) {
-            const double *in_t = input->data + (size_t)t * neurons;
-            double *spk_t = spikes->data + (size_t)t * neurons;
-            for (size_t i = 0; i < neurons; ++i) {
-                double h = v[i] * decay + in_t[i] * inv_tau + reset_term;
-                int fired = h >= threshold;
-                spk_t[i] = fired ? 1.0 : 0.0;
-                v[i] = fired ? reset : h;
-            }
-        }
-    } else {
-        for (size_t i = 0; i < neurons; ++i) {
-            double u = reset;
-            for (int t = 0; t < steps; ++t) {
-                size_t index = (size_t)t * neurons + i;
-                double h = u * decay + input->data[index] * inv_tau + reset_term;
-                int fired = h >= threshold;
-                spikes->data[index] = fired ? 1.0 : 0.0;
-                u = fired ? reset : h;
-            }
+            size_t index = (size_t)t * neurons + i;
+            double h = u * decay + input->data[index] * inv_tau + reset_term;
+            int fired = h >= threshold;
+            spikes->data[index] = fired ? 1.0 : 0.0;
+            u = fired ? reset : h;
         }
     }
     return 1;
