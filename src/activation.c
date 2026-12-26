@@ -166,3 +166,52 @@ int TENSOR_Swoosh(Tensor *tensor, char type)
     }
     return 1;
 }
+
+int TENSOR_BatchNorm(Tensor *tensor,
+                     const Tensor *weight,
+                     const Tensor *bias,
+                     const Tensor *running_mean,
+                     const Tensor *running_var,
+                     double eps)
+{
+    if (!tensor_is_valid(tensor) || tensor->ndim < 2 ||
+        !isfinite(eps) || eps <= 0.0)
+        return 0;
+
+    int C = tensor->shape[1];
+    if (!tensor_is_valid(running_mean) || running_mean->ndim != 1 || running_mean->shape[0] != C ||
+        !tensor_is_valid(running_var)  || running_var->ndim != 1  || running_var->shape[0] != C)
+        return 0;
+
+    if (weight && (!tensor_is_valid(weight) || weight->ndim != 1 || weight->shape[0] != C))
+        return 0;
+    if (bias && (!tensor_is_valid(bias) || bias->ndim != 1 || bias->shape[0] != C))
+        return 0;
+
+    for (int c = 0; c < C; ++c) {
+        if (!isfinite(running_var->data[c]) || running_var->data[c] + eps <= 0.0)
+            return 0;
+    }
+
+    size_t batch = (size_t)tensor->shape[0];
+    size_t channels = (size_t)C;
+    size_t spatial = 1;
+    for (int axis = 2; axis < tensor->ndim; ++axis)
+        spatial *= (size_t)tensor->shape[axis];
+
+    for (size_t c = 0; c < channels; ++c) {
+        double mean = running_mean->data[c];
+        double inv_std = 1.0 / sqrt(running_var->data[c] + eps);
+        double gamma = weight ? weight->data[c] : 1.0;
+        double beta = bias ? bias->data[c] : 0.0;
+        double scale = gamma * inv_std;
+
+        for (size_t n = 0; n < batch; ++n) {
+            size_t base = (n * channels + c) * spatial;
+            for (size_t s = 0; s < spatial; ++s) {
+                tensor->data[base + s] = (tensor->data[base + s] - mean) * scale + beta;
+            }
+        }
+    }
+    return 1;
+}
