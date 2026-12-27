@@ -43,15 +43,15 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
         params->fc2_conv.weight->ndim != 4)
         return 0;
 
-    // input(T, B, C_in, H, W)
+    // input[T, B, C_in, H, W]
     int T = input->shape[0];       
     int B = input->shape[1];        
     int C_in = input->shape[2];    
     int H = input->shape[3];        
     int W = input->shape[4];        
 
-    // weight1(C_hidden, C_in, 1, 1)
-    // weight2(C_out, C_hidden, 1, 1)
+    // weight1[C_hidden, C_in, 1, 1]
+    // weight2[C_out, C_hidden, 1, 1]
     int C_hidden = params->fc1_conv.weight->shape[0];
     int C_out = params->fc2_conv.weight->shape[0];
 
@@ -59,7 +59,7 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
         C_hidden <= 0 || C_out <= 0 || T > INT_MAX / B)
         return 0;
 
-    // output(T, B, C_out, H, W)
+    // output[T, B, C_out, H, W]
     if (output->shape[0] != T || output->shape[1] != B ||
         output->shape[2] != C_out || output->shape[3] != H || output->shape[4] != W)
         return 0;
@@ -72,15 +72,15 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
         params->fc2_conv.weight->shape[3] != 1)
         return 0;
 
-    int N = T * B;
+    int TB = T * B;
     Tensor *conv1_out = NULL;
     Tensor *lif1_out  = NULL;
     Tensor *conv2_out = NULL;
 
-    int conv1_in_shape[4]  = {N, C_in, H, W};
-    int conv1_out_shape[4] = {N, C_hidden, H, W};
+    int conv1_in_shape[4]  = {TB, C_in, H, W};
+    int conv1_out_shape[4] = {TB, C_hidden, H, W};
 
-    // flatten(): input(T, B, C_in, H, W) -> conv1_in(N, C_in, H, W)
+    // flatten(): input[T, B, C_in, H, W] -> conv1_in[TB, C_in, H, W]
     Tensor conv1_in;
     conv1_in.data  = input->data;
     conv1_in.shape = conv1_in_shape;
@@ -108,7 +108,7 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
         return 0;
     }
 
-    // reshape: conv1_out(N, C_hidden, H, W) -> lif1_in(T, B, C_hidden, H, W)
+    // reshape: conv1_out[TB, C_hidden, H, W] -> lif1_in[T, B, C_hidden, H, W]
     int lif1_shape[5] = {T, B, C_hidden, H, W};
     Tensor lif1_in;
     lif1_in.data  = conv1_out->data;
@@ -132,9 +132,9 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
 
 
 
-    // flatten(): lif1_out(T, B, C_hidden, H, W) -> conv2_in(N, C_hidden, H, W)
-    int conv2_in_shape[4]  = {N, C_hidden, H, W};
-    int conv2_out_shape[4] = {N, C_out, H, W};
+    // flatten(): lif1_out[T, B, C_hidden, H, W] -> conv2_in[TB, C_hidden, H, W]
+    int conv2_in_shape[4]  = {TB, C_hidden, H, W};
+    int conv2_out_shape[4] = {TB, C_out, H, W};
 
     Tensor conv2_in;
     conv2_in.data  = lif1_out->data;
@@ -168,7 +168,7 @@ int Layer_SpMLP(const Tensor *input, Tensor *output, const SpMLPParams *params)
         return 0;
     }
 
-    // reshape: conv2_out(N, C_out, H, W) -> lif2_in(T, B, C_out, H, W)
+    // reshape: conv2_out[TB, C_out, H, W] -> lif2_in[T, B, C_out, H, W]
     int lif2_shape[5] = {T, B, C_out, H, W};
     Tensor lif2_in;
     lif2_in.data  = conv2_out->data;
